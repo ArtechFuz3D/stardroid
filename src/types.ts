@@ -1,0 +1,228 @@
+export interface SkyStar {
+  id: string;
+  name: string;
+  aliases: string[];
+  ra: number;
+  dec: number;
+  size: number;
+  color: string;
+}
+
+export interface SkyPoint {
+  ra: number;
+  dec: number;
+}
+
+export interface SkyConstellation {
+  id: string;
+  name: string;
+  ra: number;
+  dec: number;
+  lines: SkyPoint[][];
+}
+
+export interface SkyDso {
+  id: string;
+  name: string;
+  aliases: string[];
+  ra: number;
+  dec: number;
+  shape: string;
+}
+
+export interface CatalogObject {
+  id: string;
+  name: string;
+  type: string;
+  description: string;
+  funFact: string;
+  distance: string;
+  size: string;
+  mass: string;
+  spectralClass: string;
+  magnitude: string;
+  imageUrl: string | null;
+  imageCredit: string;
+  ra: number | null;
+  dec: number | null;
+}
+
+export interface SolarSystemPosition {
+  id: string;
+  name: string;
+  ra: number;
+  dec: number;
+  eclipticLon?: number;
+  eclipticLat?: number;
+  color: string;
+  radiusPx: number;
+  isSun?: boolean;
+  isMoon?: boolean;
+  phaseAngle?: number;
+}
+
+export interface ObserverLocation {
+  name: string;
+  lat: number;
+  lon: number;
+}
+
+export interface CloudForecastResponse {
+  start: number;
+  cover: (number | null)[];
+  fetched: number;
+  credit: { text: string; url: string };
+}
+
+export interface LayerVisibility {
+  stars: boolean;
+  constellations: boolean;
+  constellationArt: boolean;
+  deepSky: boolean;
+  planets: boolean;
+  retrogradeTrails: boolean;
+  grid: boolean;
+  ecliptic: boolean;
+  horizon: boolean;
+  indicators: boolean;
+  labels: boolean;
+}
+
+export interface SelectedObject {
+  id: string;
+  name: string;
+  ra: number | null;
+  dec: number | null;
+  type?: string;
+}
+
+export type AppTab = "sky" | "clouds" | "catalog";
+export type ViewDimension = "3d" | "2d";
+export type CalendarSystem = "tropical" | "sidereal" | "chinese" | "mayan";
+export type HdriFrameMode = "galactic" | "equatorial";
+export type StarShaderMode = "optical" | "diffraction" | "bokeh" | "corona";
+export type PlanetShaderMode = "pbr" | "emissive" | "brass" | "wireframe";
+export type PlanetTextureMode = "procedural" | "nasa" | "solid";
+
+export type FontFamilyId = "jakarta" | "cinzel" | "cormorant" | "dmsans" | "jetbrains";
+
+export interface FontOption {
+  id: FontFamilyId;
+  label: string;
+  cssFamily: string;
+}
+
+export const FONT_OPTIONS: FontOption[] = [
+  { id: "jakarta", label: "Plus Jakarta Sans", cssFamily: '"Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif' },
+  { id: "cinzel", label: "Cinzel (Celestial Serif)", cssFamily: '"Cinzel", Georgia, serif' },
+  { id: "cormorant", label: "Cormorant Garamond", cssFamily: '"Cormorant Garamond", Georgia, serif' },
+  { id: "dmsans", label: "DM Sans", cssFamily: '"DM Sans", ui-sans-serif, system-ui, sans-serif' },
+  { id: "jetbrains", label: "JetBrains Mono", cssFamily: '"JetBrains Mono", ui-monospace, monospace' },
+];
+
+export interface SkySettings {
+  fontFamily: FontFamilyId;
+  fontScale: number;
+  labelOpacity: number;
+  starSize: number;
+  planetScale: number;
+  dsoSize: number;
+  starShader: StarShaderMode;
+  planetShader: PlanetShaderMode;
+  planetTexture: PlanetTextureMode;
+  constellationArtOpacity: number;
+  retrogradeDays: number;
+  hdriEnabled: boolean;
+  hdriExposure: number;
+  hdriFrame: HdriFrameMode;
+  hdriOffsetDeg: number;
+  hdriFlipX: boolean;
+  hdriFlipY: boolean;
+  customHdriUrl: string | null;
+  customHdriName: string | null;
+  customHdriIsHdr: boolean;
+  sepiaOverlay: boolean;
+  calendarSystem: CalendarSystem;
+  sepiaOpacity: number;
+  ttsEnabled: boolean;
+  ttsRetrogradeAlerts: boolean;
+  ttsHorizonAlerts: boolean;
+  ttsVoiceURI: string;
+  ttsRate: number;
+  ttsPitch: number;
+}
+
+export const DEFAULT_SKY_SETTINGS: SkySettings = {
+  fontFamily: "jakarta",
+  fontScale: 1.0,
+  labelOpacity: 0.9,
+  starSize: 1.0,
+  planetScale: 1.0,
+  dsoSize: 1.0,
+  starShader: "optical",
+  planetShader: "pbr",
+  planetTexture: "procedural",
+  constellationArtOpacity: 0.38,
+  retrogradeDays: 120,
+  hdriEnabled: true,
+  hdriExposure: 1.15,
+  hdriFrame: "galactic",
+  hdriOffsetDeg: 0,
+  hdriFlipX: false,
+  hdriFlipY: false,
+  customHdriUrl: null,
+  customHdriName: null,
+  customHdriIsHdr: false,
+  sepiaOverlay: false,
+  calendarSystem: "tropical",
+  sepiaOpacity: 0.62,
+  ttsEnabled: false,
+  ttsRetrogradeAlerts: true,
+  ttsHorizonAlerts: true,
+  ttsVoiceURI: "",
+  ttsRate: 1.0,
+  ttsPitch: 1.0,
+};
+
+export interface RetrogradeInfo {
+  id: string;
+  name: string;
+  eclipticLon: number;
+  eclipticLat: number;
+  dailySpeedDeg: number;
+  status: "direct" | "retrograde" | "stationary";
+  tropicalSign: string;
+  tropicalSymbol: string;
+  tropicalDegree: number;
+  siderealSign: string;
+  siderealSymbol: string;
+  siderealDegree: number;
+  trail: { ra: number; dec: number; eclipticLon: number; retrograde: boolean; dayOffset: number }[];
+}
+
+export interface AstrologicalAngles {
+  asc: { ra: number; dec: number; lon: number };
+  dsc: { ra: number; dec: number; lon: number };
+  mc: { ra: number; dec: number; lon: number };
+  ic: { ra: number; dec: number; lon: number };
+  vernalEquinox: { ra: number; dec: number };
+  ayanamsaDeg: number;
+}
+
+export interface SkyAlert {
+  id: string;
+  message: string;
+  kind: "retrograde" | "direct" | "rise" | "set" | "info";
+  timestamp: number;
+}
+
+export const PRESET_LOCATIONS: ObserverLocation[] = [
+  { name: "London, UK", lat: 51.5, lon: -0.25 },
+  { name: "New York, USA", lat: 40.75, lon: -74.0 },
+  { name: "San Francisco, USA", lat: 37.75, lon: -122.5 },
+  { name: "Tokyo, Japan", lat: 35.75, lon: 139.75 },
+  { name: "Sydney, Australia", lat: -33.75, lon: 151.25 },
+  { name: "Atacama, Chile", lat: -24.5, lon: -70.5 },
+  { name: "Mauna Kea, Hawaii", lat: 19.75, lon: -155.5 },
+  { name: "La Palma, Spain", lat: 28.75, lon: -17.75 },
+];

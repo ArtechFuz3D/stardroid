@@ -1,0 +1,5 @@
+{
+  "name": "Sky Map",
+  "description": "Interactive night sky map, celestial object catalog, and hourly cloud cover forecast imported from ArtechFuz3D/stardroid.",
+  "requestFramePermissions": []
+}
