@@ -1,44 +1,23 @@
-# --- Android / Gradle ---
+# Dependencies & build output
+node_modules/
+dist/
 
-# --- Android Studio / IntelliJ ---
-.idea/
-
-# --- Secrets and Sensitive Files (DO NOT COMMIT) ---
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
 *.keystore
 *.jks
-*.p12
-*.pem
-*credentials*
-*google-services.json*
-*no-checkin*
-no-checkin.properties
 
-# --- OS Specific / Miscellaneous ---
+# OS & editor files
 .DS_Store
 Thumbs.db
 *.log
 *.swp
 *~
-.claude/*
-!.claude/skills/
-.history/
-*.gradle-e
-.worktrees/
 
-# --- Maven/Robolectric cache ---
-.m2/
-${user.home}/
-
-# --- Project Specific ---
-
-# Bug reports
-
-# Local Play Store review data
-stardroid-v1/stardroidreviews/
-
-# --- Python ---
-__pycache__/
-*.pyc
-
-# --- Playwright MCP debug output ---
+# Temporary test / browser verification artifacts
+.playwright-cli/
 .playwright-mcp/

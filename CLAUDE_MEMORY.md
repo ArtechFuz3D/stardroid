@@ -1,4 +1,0 @@
-# Sky Map Project Memory
-
-
-

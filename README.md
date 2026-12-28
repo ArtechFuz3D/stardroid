@@ -59,7 +59,7 @@ npm run extract-data
 - `server.ts` & `server/` — Express backend serving the app, `/celestial_images` assets, and the Open-Meteo cloud forecast proxy (`/api/clouds`).
 - `public/data/` — Extracted star, constellation, deep-sky, and info-card JSON catalogs.
 - `scripts/extract-stardroid-data.mjs` — Asset extraction script from the upstream `stardroid-v1/` catalogs.
-- `stardroid-v1/` — Upstream legacy Android reference codebase (**Apache License, Version 2.0**), retained strictly for source provenance, scientific datasets, and license compliance.
+- `stardroid-v1/` — Retained upstream astronomical datasets, English catalog XML strings, and NASA/ESA/Hubble/IAU imagery (**Apache License, Version 2.0**) used by `server.ts` and `extract-stardroid-data.mjs`.
 
 ---
 
