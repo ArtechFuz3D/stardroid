@@ -274,7 +274,7 @@ export function SettingsDrawer({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Sky Map Settings"
+      aria-label="Meridian Atlas Settings"
     >
       <div
         className="flex h-full w-full max-w-md flex-col border-l border-[#372f27] bg-[#16120e] text-[#f6f1e9] shadow-2xl"
@@ -1230,7 +1230,7 @@ export function SettingsDrawer({
               <div className="flex flex-wrap gap-2 pt-2">
                 <button
                   onClick={() =>
-                    speakAlert("Sky Map voice alerts ready.", {
+                    speakAlert("Meridian Atlas voice alerts ready.", {
                       voiceURI: settings.ttsVoiceURI,
                       rate: settings.ttsRate,
                       pitch: settings.ttsPitch,

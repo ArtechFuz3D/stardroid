@@ -1,5 +1,5 @@
 {
-  "name": "Sky Map",
-  "description": "Interactive night sky map, celestial object catalog, and hourly cloud cover forecast imported from ArtechFuz3D/stardroid.",
+  "name": "Meridian Atlas",
+  "description": "Independent 3D/2D web planetarium, Solar System flight atlas, retrograde tracker, historical calendar overlay, celestial catalog, and hourly cloud cover forecast. Derived from the open-source Stardroid astronomical data and orbital algorithms.",
   "requestFramePermissions": []
 }

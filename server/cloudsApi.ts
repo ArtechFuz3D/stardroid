@@ -10,7 +10,7 @@ import {
 // Never log here: the URL holds the user's grid cell. See api/README.md, "Logging must stay off".
 
 const CACHE_SECONDS = 3 * HOUR;
-const USER_AGENT = "SkyMap-api/1.0 (+https://getskymap.app)";
+const USER_AGENT = "MeridianAtlas/1.0";
 const CREDIT = { text: "Weather data by Open-Meteo.com", url: "https://open-meteo.com/" };
 const EXPECTED_HOURS = 4 * 24;
 

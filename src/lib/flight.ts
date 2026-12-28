@@ -31,7 +31,7 @@ export interface FlightRecord {
   bestScore: number;
 }
 
-const FLIGHT_RECORD_KEY = "skymap_flight_record_v1";
+const FLIGHT_RECORD_KEY = "meridian_flight_record_v1";
 
 export function loadFlightRecord(): FlightRecord {
   try {

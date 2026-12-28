@@ -57,7 +57,7 @@ export function DiagnosticsModal({
 
   const copyReport = async () => {
     const lines = [
-      "Sky Map Diagnostics Report",
+      "Meridian Atlas Diagnostics Report",
       `Location: ${location.name} (${location.lat.toFixed(4)}, ${location.lon.toFixed(4)})`,
       `Magnetic Declination (est.): ${magDec >= 0 ? "+" : ""}${magDec.toFixed(1)}°`,
       `Local Time: ${time.toLocaleString()} (${timezone})`,
@@ -82,7 +82,7 @@ export function DiagnosticsModal({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label="Sky Map Diagnostics"
+      aria-label="Meridian Atlas Diagnostics"
     >
       <div
         className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#3d342b] bg-[#16120e] text-[#f6f1e9] shadow-2xl"

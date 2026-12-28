@@ -96,7 +96,7 @@ export const METEOR_SHOWER_RADIANTS: MeteorShowerRadiant[] = [
 
 /**
  * Tilted geomagnetic dipole approximation (~±1°–3° outside polar regions)
- * matching Sky Map's True North magnetic declination readout.
+ * for Meridian Atlas's True North magnetic declination readout.
  */
 export function estimateMagneticDeclinationDeg(latDeg: number, lonDeg: number): number {
   const degToRad = Math.PI / 180;

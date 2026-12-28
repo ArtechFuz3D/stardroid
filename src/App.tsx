@@ -83,10 +83,11 @@ import { ObjectInfoModal } from "./components/ObjectInfoModal";
 import { DiagnosticsModal } from "./components/DiagnosticsModal";
 import { TimeTravelModal } from "./components/TimeTravelModal";
 import { LandingPage, type TourLaunchOptions } from "./components/LandingPage";
+import { CreditsPage } from "./components/CreditsPage";
 import { AstrolabeTransition } from "./components/AstrolabeTransition";
 
-const SETTINGS_STORAGE_KEY = "skymap_astro_settings_v1";
-const LOCATION_STORAGE_KEY = "skymap_observer_location_v1";
+const SETTINGS_STORAGE_KEY = "meridian_astro_settings_v1";
+const LOCATION_STORAGE_KEY = "meridian_observer_location_v1";
 
 function loadInitialLocation(): ObserverLocation {
   try {
@@ -191,7 +192,7 @@ const EMPTY_FLIGHT_CONTROLS: FlightControlInput = {
   boost: false,
 };
 
-type ViewStage = "landing" | "to-app" | "app" | "to-landing";
+type ViewStage = "landing" | "credits" | "to-app" | "app" | "to-landing";
 
 function getInitialStage(): ViewStage {
   if (typeof window !== "undefined") {
@@ -283,7 +284,7 @@ export default function App() {
     [settings.fontFamily],
   );
 
-  // Load decoded Stardroid catalogs once.
+  // Load decoded astronomical catalogs once.
   useEffect(() => {
     let cancelled = false;
     async function loadData() {
@@ -736,7 +737,7 @@ export default function App() {
     .slice(0, 16);
 
   const navItems: { id: AppTab; label: string; icon: typeof Compass }[] = [
-    { id: "sky", label: "Sky Map", icon: Compass },
+    { id: "sky", label: "Star Atlas", icon: Compass },
     { id: "clouds", label: "Clouds", icon: Cloud },
     { id: "catalog", label: "Catalog", icon: BookOpen },
   ];
@@ -762,6 +763,28 @@ export default function App() {
     { id: "mayan", label: "Mayan" },
   ];
 
+  if (stage === "credits") {
+    return (
+      <div
+        className={`relative min-h-screen bg-[#faf7f2] ${nightVision ? "night-vision" : ""}`}
+        style={
+          {
+            "--app-font-family": activeFontCss,
+            "--app-font-scale": String(settings.fontScale),
+            fontFamily: "var(--app-font-family)",
+          } as React.CSSProperties
+        }
+      >
+        <CreditsPage
+          onBack={() => {
+            setStage("landing");
+            window.scrollTo({ top: 0 });
+          }}
+        />
+      </div>
+    );
+  }
+
   if (stage === "landing" || stage === "to-app") {
     return (
       <div
@@ -776,6 +799,10 @@ export default function App() {
       >
         <LandingPage
           onLaunch={handleLaunchFromLanding}
+          onOpenCredits={() => {
+            setStage("credits");
+            window.scrollTo({ top: 0 });
+          }}
           leaving={stage === "to-app"}
         />
         {stage === "to-app" && <AstrolabeTransition mode="to-app" />}
@@ -823,7 +850,7 @@ export default function App() {
           onClick={handleReturnToLanding}
           className="font-display text-xl font-semibold tracking-tight text-[#faf7f2]"
         >
-          Sky Map
+          Meridian
         </button>
         <button
           type="button"
@@ -851,7 +878,7 @@ export default function App() {
                   onClick={handleReturnToLanding}
                   className="font-display text-2xl font-semibold tracking-tight text-[#faf7f2]"
                 >
-                  Sky Map
+                  Meridian
                 </button>
                 <button
                   type="button"
@@ -973,14 +1000,14 @@ export default function App() {
                 className="font-display whitespace-nowrap text-2xl font-semibold tracking-tight text-[#faf7f2] transition-colors hover:text-amber-300"
                 title="Return to Tours landing page"
               >
-                Sky Map
+                Meridian
               </button>
             ) : (
               <button
                 type="button"
                 onClick={handleReturnToLanding}
                 className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/40 transition-colors hover:bg-amber-500/25"
-                title="Sky Map — Return to Tours"
+                title="Meridian Atlas — Return to Tours"
                 aria-label="Return to Tours"
               >
                 <Compass className="h-4.5 w-4.5" />

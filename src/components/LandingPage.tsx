@@ -17,6 +17,7 @@ export interface TourLaunchOptions {
 
 interface LandingPageProps {
   onLaunch: (opts?: TourLaunchOptions) => void;
+  onOpenCredits: () => void;
   leaving?: boolean;
   entering?: boolean;
 }
@@ -204,7 +205,12 @@ function ResilientImage({
   );
 }
 
-export function LandingPage({ onLaunch, leaving = false, entering = false }: LandingPageProps) {
+export function LandingPage({
+  onLaunch,
+  onOpenCredits,
+  leaving = false,
+  entering = false,
+}: LandingPageProps) {
   const animClass = leaving ? "anim-landing-out pointer-events-none" : entering ? "anim-landing-in" : "";
 
   const handleJumpDestination = (presetName: string) => {
@@ -221,7 +227,7 @@ export function LandingPage({ onLaunch, leaving = false, entering = false }: Lan
             href="#top"
             className="font-display whitespace-nowrap shrink-0 text-2xl font-semibold tracking-tight text-[#1c1814]"
           >
-            Sky Map
+            Meridian
           </a>
 
           <nav className="hidden items-center gap-7 text-sm font-medium text-[#5c5145] md:flex">
@@ -465,7 +471,7 @@ export function LandingPage({ onLaunch, leaving = false, entering = false }: Lan
       <footer className="border-t border-[#e3dace] bg-[#f1ebe1]">
         <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-6 py-10 text-sm text-[#61574b] sm:flex-row sm:items-center">
           <div>
-            <span className="font-display text-xl font-semibold text-[#1c1814]">Sky Map</span>
+            <span className="font-display text-xl font-semibold text-[#1c1814]">Meridian</span>
             <p className="mt-1 text-xs text-[#786c5e]">
               Real-time planetary atlas, historical calendars, and cloud cover guide.
             </p>
@@ -476,7 +482,7 @@ export function LandingPage({ onLaunch, leaving = false, entering = false }: Lan
               onClick={() => onLaunch({ tab: "sky", viewMode: "3d" })}
               className="transition-colors hover:text-[#b45309]"
             >
-              3D Sky Map
+              3D Planetarium
             </button>
             <button
               type="button"
@@ -498,6 +504,13 @@ export function LandingPage({ onLaunch, leaving = false, entering = false }: Lan
               className="transition-colors hover:text-[#b45309]"
             >
               Messier Catalog
+            </button>
+            <button
+              type="button"
+              onClick={onOpenCredits}
+              className="transition-colors hover:text-[#b45309]"
+            >
+              Credits
             </button>
           </div>
         </div>

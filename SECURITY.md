@@ -1,37 +1,21 @@
-# Security Policy
-
-## Supported Versions
-
-| Version | Supported          |
-| ------- | ------------------ |
-| 2.x     | :white_check_mark: |
-| 1.18.1  | :white_check_mark: |
-| < 1.18.1, except below | :x: |
-| 1.7.1   | :white_check_mark: |
-| 1.6.5   | :white_check_mark: |
-
-## Reporting a Vulnerability
-
-**Please do not report security vulnerabilities through public GitHub issues.**
-
-Instead, please email us at **[skymapdevs@gmail.com](mailto:skymapdevs@gmail.com)** with:
-
-- A description of the vulnerability
-- Steps to reproduce or a proof of concept
-- The potential impact
-
-We will acknowledge your email and work with you to understand and address the issue. Please allow a reasonable amount of time for us to respond — as a volunteer-maintained project, it might take a few days.
+# Security Policy — Meridian Atlas
 
 ## Scope
 
-Security concerns for Sky Map include:
+Security concerns relevant to **Meridian Atlas** include:
 
-- **Privacy and sensor data** — Sky Map accesses device sensors (accelerometer, magnetometer, gyroscope) and location. Any vulnerability that could lead to unintended data exposure is in scope.
-- **Dependency vulnerabilities** — Issues in third-party libraries used by the app.
-- **APK integrity** — Concerns about the integrity of distributed builds.
+- **Location & Sensor Privacy** — Browser geolocation and `DeviceOrientationEvent` sensor access must stay strictly client-side.
+- **Server Proxy Privacy** — The `/api/clouds` Open-Meteo proxy must not log user coordinates or query strings containing location data.
+- **Dependency Vulnerabilities** — Known vulnerabilities in npm packages used by the frontend or Express server.
+- **Client Input Safety** — Safe handling of custom local HDRI/image uploads and external API responses.
+
+## Reporting a Vulnerability
+
+Please report potential vulnerabilities privately to the repository maintainers via GitHub Security Advisories rather than opening a public issue containing exploit details.
+
+> Note: Meridian Atlas is an independent project and is not affiliated with Penterakt LLC or the official Sky Map (`getskymap.app`) security team. Do not send Meridian Atlas reports to upstream maintainers.
 
 ## Out of Scope
 
-- Vulnerabilities in the Android OS itself
-- Issues requiring physical access to an unlocked device
-- Social engineering attacks
+- Vulnerabilities in third-party browsers, operating systems, or external APIs (such as Open-Meteo) outside this repository.
+- Upstream Android/iOS builds in the archived `stardroid-v1/` reference folder.

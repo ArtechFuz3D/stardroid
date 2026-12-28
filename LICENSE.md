@@ -1,18 +1,18 @@
 # Licensing in this repository
 
-This repository contains two applications with different licenses:
+This repository distributes **Meridian Atlas**, an independent web planetarium derived from the
+open-source **Sky Map / Stardroid** repository (`github.com/sky-map-team/stardroid`):
 
-* **`stardroid-v1/`** — the legacy Sky Map app. Licensed under the **Apache License, Version
-  2.0**. Original copyright headers and notices in inherited files are preserved as required
-  by that license.
-* **`stardroid-v2/`** — the current rewrite. Licensed under the **GNU General Public License
-  v3.0 (GPLv3)**, with an additional permission under GPLv3 §7 for distribution through app
-  stores, and a short, explicitly enumerated list of reserved brand assets. See
-  [`stardroid-v2/LICENSE.md`](stardroid-v2/LICENSE.md) for the full terms specific to that
-  module, and [`stardroid-v2/NOTICE.md`](stardroid-v2/NOTICE.md) for its Apache-2.0 provenance.
+* **`stardroid-v1/`** — the upstream legacy Stardroid reference app and data assets. Licensed
+  under the **Apache License, Version 2.0**. Original copyright headers and notices in inherited
+  files are preserved as required by that license.
+* **Meridian Atlas (`src/`, `server.ts`, `server/`, `public/`)** — this rebranded web
+  application and its combined distribution. Licensed under the **GNU General Public License
+  v3.0 (GPLv3)** below, reflecting the combined repository's GPLv3 provenance.
 
-As a combined distribution, the repository as a whole is licensed under the GPLv3 text below;
-see [`README.md`](README.md) for a plain-language summary of how the two licenses fit together.
+See [`README.md`](README.md) and [`NOTICE.md`](NOTICE.md) for a plain-language summary of
+rebranding, trademarks, and upstream attribution to Google Sky Map (2009–2011) and the Sky Map
+Team / Penterakt LLC.
 
 ---
 

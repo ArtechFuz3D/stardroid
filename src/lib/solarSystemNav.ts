@@ -259,7 +259,7 @@ export function computeSolarBodyPositions(
   return out;
 }
 
-const EXPLORED_STORAGE_KEY = "skymap_explored_bodies_v1";
+const EXPLORED_STORAGE_KEY = "meridian_explored_bodies_v1";
 
 export function loadExploredBodies(): Set<string> {
   try {

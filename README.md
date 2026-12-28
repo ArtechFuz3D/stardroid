@@ -1,117 +1,95 @@
-<h1 align="center"><img src="https://raw.githubusercontent.com/sky-map-team/stardroid/refs/heads/master/web/src/assets/logo.png" width="48" height="48" align="absmiddle"> Sky Map</h1>
+# Meridian Atlas
 
-<p align="center">
-  <a href="https://www.gnu.org/licenses/gpl-3.0"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3"></a>
-  <a href="https://github.com/sky-map-team/stardroid/actions/workflows/android.yml"><img src="https://github.com/sky-map-team/stardroid/actions/workflows/android.yml/badge.svg?branch=master" alt="Android build"></a>
-  <a href="https://github.com/sky-map-team/stardroid/actions/workflows/ios-build.yml"><img src="https://github.com/sky-map-team/stardroid/actions/workflows/ios-build.yml/badge.svg?branch=master" alt="iOS build"></a>
-  <a href="https://www.buymeacoffee.com/skymapdevs?utm_source=github&utm_medium=readme&utm_campaign=readme_badge"><img src="https://img.shields.io/badge/Support-Buy%20Me%20A%20Coffee-orange?style=flat-square&logo=buy-me-a-coffee" alt="Buy Me A Coffee"></a>
-</p>
+**Meridian Atlas** is an independent, interactive 3D/2D web planetarium and solar expedition atlas built with React, TypeScript, Vite, Tailwind CSS, Express, and Three.js.
 
-<p align="center"><a href="https://getskymap.app">https://getskymap.app</a></p>
+It combines real-time astronomical rendering, dual-layer HDRI sky and terrain blending, an explorable 3D Solar System flight mode, retrograde tracking, historical calendar overlays, a searchable celestial catalog, device orientation compass support, and hourly cloud cover forecasts into a single browser experience.
 
-<p align="center">Sky Map is the open-source astronomy app for Android and iPhone, built for the community.</p>
-
-<p align="center">
-  <a href="https://play.google.com/store/apps/details?id=com.google.android.stardroid"><img src="https://play.google.com/intl/en_us/badges/images/generic/en_badge_web_generic.png" alt="Get it on Google Play" height="60" align="middle"></a>
-  <a href="https://f-droid.org/en/packages/com.google.android.stardroid/"><img src="https://fdroid.gitlab.io/artwork/badge/get-it-on.png" alt="Get it on F-Droid" height="60" align="middle"></a>
-  &nbsp;<a href="https://apps.apple.com/app/id6813336040"><img src="https://raw.githubusercontent.com/sky-map-team/stardroid/refs/heads/master/web/src/assets/appstore.svg" alt="Download on the App Store" height="60" align="middle"></a>
-</p>
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/sky-map-team/stardroid/refs/heads/master/web/src/assets/hero.png" alt="Sky Map" width="190">
-  <img src="https://raw.githubusercontent.com/sky-map-team/stardroid/refs/heads/master/web/src/assets/shot-info.png" alt="Object info card" width="190">
-  <img src="https://raw.githubusercontent.com/sky-map-team/stardroid/refs/heads/master/web/src/assets/shot-search.png" alt="Search" width="190">
-  <img src="https://raw.githubusercontent.com/sky-map-team/stardroid/refs/heads/master/web/src/assets/shot-night.png" alt="Night mode" width="190">
-</p>
-
-## Need Help?
-> Check out [help.md](help.md) and [troubleshooting.md](troubleshooting.md) for accuracy issues and why 'compass calibration' doesn't do what you think it does.
-
-## FAQ
-### Is this *Google* Sky Map?
-It was originally! 
-
-Sky Map has a *long* history, launching as Google Sky Map on the very first Android phone at Searchology 2009. In 2011 Google ceased active support and the original developers open-sourced it with Google's permission.  Google's [Open Source Programs Office](https://opensource.org/blog/google-ospo-why-we-support-the-osi) kindly allowed us to continue to work on it as a personal project, provided we removed Google's branding from it and did not use Google's resources. Today it is still maintained by the same folks. While we no longer work for Google we continue to develop Sky Map using our own resources.
-
-#### Then what is stardroid?
-"Stardroid" was the internal name - you can see it's still used as an identifier in the code. Back in the day Google's lawyercats were concerned that 'stardroid' might attract the wrath of, let's say, followers of the Dark Side of the Force so we were _strongly_ encouraged not to call it that. Plus, Google likes to name products after what they are (Photos, Calendar, Docs...). So, Sky Map it is.
-
-### Why does it lack feature _X_ or look so dated?
-
-> Check out Sky Map v2! It's a complete rewrite and not only does it look like a modern app but it's a solid platform to build new features on. Expect more very soon!
-
-If you're still on v1 though, Android has evolved significantly since 2009. While most of the code has been rewritten since its Google days, the architecture reflects its origins which is why it looks somewhat retro.
-Nevertheless, we are continually inspired by the community of users who still find joy in its simplicity and quirks.
-
-### How can we help?
-I'm glad you asked! We have a section on that below.
-
----
-## Support the Project
-
-> **Using a different app that sent you here?** Sky Map is open source, and other apps built from
-> its code may link to this page. We don't publish or support them, and can't help with their ads,
-> purchases, subscriptions or data. The official Sky Map is published by Penterakt LLC.
-
-<a href="https://www.buymeacoffee.com/skymapdevs?utm_source=github&utm_medium=readme&utm_campaign=readme_support" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/default-blue.png" alt="Buy Me A Coffee" height="41" width="174"></a>
-
-Sky Map is a labor of love maintained in our spare time by a couple of ex-Googlers here in Pittsburgh. It is free, open-source, ad-free and we don't track you or sell your data. 
-
-If you enjoy using Sky Map, there are several ways to help keep the project alive:
-
-* **Donations:** [Buy Me a Coffee](https://www.buymeacoffee.com/skymapdevs?utm_source=github&utm_medium=readme&utm_campaign=readme_support) — Every coffee helps keep the servers running and the code flowing!
-* **Join the beta and give us feedback!** On Android, visit the [Play Store](https://play.google.com/store/apps/details?id=com.google.android.stardroid) on your phone. On iOS, [email us](mailto:skymapdevs@gmail.com) and we'll add you to TestFlight.
-* **Star the Repo:** It costs nothing and helps others find the project.
-* **Contribute:** See the [Contributing guide](CONTRIBUTING.md) or [report an issue](https://github.com/sky-map-team/stardroid/issues/).
-
-### Find us elsewhere
-* [Facebook @stardroidapp](https://www.facebook.com/groups/stardroidapp/)
-* [X @skymapdevs](https://x.com/skymapdevs)
+> **Independent Project & Attribution Notice**  
+> Meridian Atlas is an independent, rebranded web application and is **not** affiliated with, endorsed by, published by, or supported by **Penterakt LLC** or the official **Sky Map** (`getskymap.app`) project.  
+> It builds upon the open-source astronomical data, catalog imagery, and core orbital algorithms from the original **Sky Map / Stardroid** project (`github.com/sky-map-team/stardroid`, originally released as Google Sky Map in 2009 and open-sourced in 2011). See [Credits & Provenance](#credits-provenance--licensing) and [`NOTICE.md`](NOTICE.md) for full attribution.
 
 ---
 
-# Contributing
+## Features
 
-IMPORTANT: Contributions are currently closed! The V1 codebase has been retired and any contributions would be wasted. Watch out for ways to contribute in V2 once it's a little more settled.
-
-~~Bug fixes, dependency upgrades, and translations are always welcome. For major changes or new features, **please [email us](mailto:skymapdevs@gmail.com) first** — we may have a different vision and it would be a shame for your work to go to waste.~~
-
-~~See [CONTRIBUTING.md](CONTRIBUTING.md) for full details on build instructions, coding style, and how to submit a PR.~~
-
----
-
-# Licensing, Ownership & Trademarks
-
-Sigh. I'm sorry we have to do this. But this legalese is to prevent lazy people taking the source code and releasing a clone of Sky Map that is just stuffed full of ads. Yes people do this. It adds no value to the world and just lines their pockets.
-
-## 1. Source Code License
-The source code of this project is a derivative work of the original open-source Sky Map application (formerly Google Sky Map). The repository holds two applications:
-
-* **`stardroid-v1/`** — the legacy app. Licensed under the **Apache License, Version 2.0**.
-  Original copyright headers and notices within inherited files have been preserved as
-  required by the Apache 2.0 terms.
-* **`stardroid-v2/`** — the current rewrite, authored by **Penterakt LLC**. Licensed under the
-  **GNU General Public License v3.0 (GPLv3)**, with an additional permission under GPLv3 §7 for
-  distribution through app stores. See [`stardroid-v2/LICENSE.md`](stardroid-v2/LICENSE.md) for
-  the full terms and [`stardroid-v2/NOTICE.md`](stardroid-v2/NOTICE.md) for its own
-  Apache-2.0 provenance.
-* **Combined Work:** The project as a combined distribution is compiled and distributed under the terms of the **GPLv3**. Any third-party forks, modifications, or derivative versions of this combined codebase must be completely open-sourced under the GPLv3.
-
-## 2. Branding & Visual Assets (All Rights Reserved)
-The open-source code licenses (GPLv3 and Apache 2.0) apply to the functional source code, resources, and translations. A short, explicitly enumerated list of **brand identity assets** — launcher and notification icons, onboarding artwork, and similar identity marks — is reserved as **Copyright © 2026 Penterakt LLC, All Rights Reserved**. For `stardroid-v2/`, the authoritative list is the `[arr]` section of [`stardroid-v2/ASSET-LICENSES.txt`](stardroid-v2/ASSET-LICENSES.txt); nothing else in that module is reserved.
-
-Reserved brand assets are **NOT** open-source and may not be used, duplicated, or modified in any third-party fork or distribution without express written consent from [Penterakt LLC](http://penterakt.io).
-
-*(Note: This reservation excludes any public-domain or open-licensed scientific datasets, such as NASA/ESA astronomical imagery or public star catalogs, which remain governed by their original respective terms.)*
-
-## 3. Trademark Notice
-The app name, project titles, logos, and associated branding elements constitute protected trade names and trademarks of [**Penterakt LLC**](http://penterakt.io). 
-
-Subject to the platform terms of the public code hosting service (e.g., GitHub's permission to view and fork repositories on-platform for personal use), you are strictly prohibited from using these trademarks or protected app names in any independent fork, clone, or marketplace distribution. Any independent compilation or distribution of this application published to any app store (such as Google Play, the Apple App Store, or F-Droid) must be entirely re-branded under a unique identity.
+- **Travel-Tour Landing Page & Seamless Transition** — Editorial destination showcase that transitions via a spinning brass astrolabe dial into the interactive planetarium workspace.
+- **3D WebGL & 2D Stereographic Sky Dome** — Pan, zoom, and inspect 3,186 stars, 89 constellations, deep-sky Messier/NGC objects, and live Solar System positions computed in the browser.
+- **Dual-Layer HDRI Sky & Ground Blending** — Gaia EDR3-style galactic sky dome blended smoothly with an Earth horizon surface layer, plus local `.hdr` / `.png` / `.jpg` upload support.
+- **Solar System Flight Mode** — Switch between atmospheric Airplane flight (gravity ceiling at 22 km) and Starship mode to navigate across planets, moons, and dwarf planets with autopilot and explored-body tracking.
+- **Observer Location & Compass Settings** — Set your location via GPS geolocation, Open-Meteo city search, manual latitude/longitude, or dark-sky observatory presets, with magnetic declination readout, compass offset, and Auto (Compass/Gyro) or Manual navigation mode.
+- **Sensor Tuning, Appearance & Night Vision** — Adjust viewing direction (Standard vs. Pointer), sensor speed and damping, gyroscope toggle, horizon auto-leveling, object-info tap controls, sky gradient, sound effects, font styles, shaders, and Night Vision screen dimness.
+- **Time Travel & Event Presets** — Scrub from 1900 to 2100 or jump straight to solstices, equinoxes, eclipses, meteor shower peaks, and historical moments like Apollo 11.
+- **Historical Calendar Overlays & Retrograde Loops** — Toggle Tropical Zodiac, Sidereal (Lahiri), Chinese 28 Xiu, and Mayan Haab′ overlays alongside planetary retrograde trails.
+- **Celestial Catalog & Cloud Forecast** — Browse 302 object info cards, hear optional Web Speech API sky briefs, inspect live system values in Diagnostics, and check 96-hour cloud cover forecasts powered by Open-Meteo.
 
 ---
 
-# Fun
-## Sky Map Prototype (2009)
+## Quick Start
 
-![Sky Map Prototype (2009)](./stardroid-v1/assets/SkyMap_prototype.png)
+### Prerequisites
+- Node.js 22+
+
+### Install & Run
+```bash
+npm install
+npm run dev
+```
+
+The development server runs at `http://localhost:3000`.
+
+### Build & Type-Check
+```bash
+npm run lint
+npm run build
+npm start
+```
+
+### Regenerating Extracted Data Assets
+If you update the underlying catalog assets in `stardroid-v1/`, regenerate the JSON bundles under `public/data/` with:
+
+```bash
+npm run extract-data
+```
+
+---
+
+## Project Structure
+
+- `src/` — Meridian Atlas React + TypeScript frontend (`App.tsx`, components, astronomy/astrology/flight math libraries, bespoke photography assets).
+- `server.ts` & `server/` — Express backend serving the app, `/celestial_images` assets, and the Open-Meteo cloud forecast proxy (`/api/clouds`).
+- `public/data/` — Extracted star, constellation, deep-sky, and info-card JSON catalogs.
+- `scripts/extract-stardroid-data.mjs` — Asset extraction script from the upstream `stardroid-v1/` catalogs.
+- `stardroid-v1/` — Upstream legacy Android reference codebase (**Apache License, Version 2.0**), retained strictly for source provenance, scientific datasets, and license compliance.
+
+---
+
+## Credits, Provenance & Licensing
+
+### Original Open-Source Project
+Meridian Atlas owes its astronomical foundation to the **original Sky Map (Stardroid)** open-source project:
+
+- **Repository:** [github.com/sky-map-team/stardroid](https://github.com/sky-map-team/stardroid)
+- **Origins:** Originally launched as Google Sky Map (2009) and open-sourced in 2011 with Google's permission; subsequently maintained by the **Sky Map Team / Penterakt LLC**.
+- **Code & Data Provenance:** Orbital calculation helpers (`src/lib/astronomy.ts`), star/constellation/DSO catalogs, and public-domain celestial imagery originate from the Apache-2.0 `stardroid-v1/` module. See [`NOTICE.md`](NOTICE.md) for detailed file-level attribution.
+
+### Source Code Licenses
+- **Combined Repository & Meridian Atlas Web App:** Licensed under the **GNU General Public License v3.0 (GPLv3)**. See [`LICENSE.md`](LICENSE.md).
+- **`stardroid-v1/` Upstream Reference:** Licensed under the **Apache License, Version 2.0**, with original copyright headers and notices preserved.
+- **Branding & Trademarks:** **Meridian Atlas** uses its own original name, visual theme, layout, and generated landing-page imagery. No reserved brand assets, icons, or trademarks belonging to Penterakt LLC or the official Sky Map project are claimed or redistributed as Meridian Atlas branding.
+
+### Scientific Data & Open Services
+- **Astronomical Imagery & Catalogs:** Public-domain and open-licensed imagery and catalog data from NASA, ESA, Hubble, JPL, IAU, and Gaia EDR3-style sky flux projections.
+- **Weather & Geocoding:** Hourly cloud forecasts and place-name search provided by [Open-Meteo](https://open-meteo.com/).
+- **Browser Capabilities:** Speech synthesis via the Web Speech API, device sensors via `DeviceOrientationEvent`, and optional coordinates via the browser Geolocation API.
+
+---
+
+## Documentation
+
+- [Credits & Attribution Notice (`NOTICE.md`)](NOTICE.md)
+- [User Guide (`help.md`)](help.md)
+- [Contributing Guide (`CONTRIBUTING.md`)](CONTRIBUTING.md)
+- [Privacy Policy (`PRIVACY_POLICY.md`)](PRIVACY_POLICY.md)
+- [Terms of Use (`TERMS.md`)](TERMS.md)
+- [Security Policy (`SECURITY.md`)](SECURITY.md)
+- [License (`LICENSE.md`)](LICENSE.md)
