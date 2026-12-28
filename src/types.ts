@@ -104,6 +104,11 @@ export type VehicleMode = "airplane" | "starship";
 export type StarShaderMode = "optical" | "diffraction" | "bokeh" | "corona";
 export type PlanetShaderMode = "pbr" | "emissive" | "brass" | "wireframe";
 export type PlanetTextureMode = "procedural" | "nasa" | "solid";
+export type TrackingControlMode = "manual" | "auto";
+export type ViewingDirectionMode = "standard" | "pointer";
+export type SensorSpeedMode = "slow" | "standard" | "fast";
+export type SensorDampingMode = "low" | "medium" | "high" | "extra_high";
+export type ScreenDimnessMode = "system" | "low" | "medium" | "high";
 
 export type FontFamilyId = "jakarta" | "cinzel" | "cormorant" | "dmsans" | "jetbrains";
 
@@ -158,6 +163,21 @@ export interface SkySettings {
   ttsVoiceURI: string;
   ttsRate: number;
   ttsPitch: number;
+  // Restored original Sky Map (Stardroid) preferences.
+  trackingMode: TrackingControlMode;
+  useMagneticCorrection: boolean;
+  manualCompassAdjustmentDeg: number;
+  viewingDirection: ViewingDirectionMode;
+  sensorSpeed: SensorSpeedMode;
+  sensorDamping: SensorDampingMode;
+  disableGyro: boolean;
+  reverseMagneticZ: boolean;
+  showObjectInfoOnTap: boolean;
+  showObjectInfoAutoMode: boolean;
+  autoLevelHorizon: boolean;
+  screenDimness: ScreenDimnessMode;
+  showSkyGradient: boolean;
+  soundEffects: boolean;
 }
 
 export const DEFAULT_SKY_SETTINGS: SkySettings = {
@@ -197,6 +217,20 @@ export const DEFAULT_SKY_SETTINGS: SkySettings = {
   ttsVoiceURI: "",
   ttsRate: 1.0,
   ttsPitch: 1.0,
+  trackingMode: "manual",
+  useMagneticCorrection: true,
+  manualCompassAdjustmentDeg: 0,
+  viewingDirection: "standard",
+  sensorSpeed: "standard",
+  sensorDamping: "extra_high",
+  disableGyro: false,
+  reverseMagneticZ: false,
+  showObjectInfoOnTap: true,
+  showObjectInfoAutoMode: false,
+  autoLevelHorizon: true,
+  screenDimness: "system",
+  showSkyGradient: true,
+  soundEffects: true,
 };
 
 export interface RetrogradeInfo {

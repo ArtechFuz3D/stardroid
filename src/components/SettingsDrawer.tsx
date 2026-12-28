@@ -1,37 +1,96 @@
 import { useEffect, useState } from "react";
-import { RotateCcw, Upload, Volume2, X } from "lucide-react";
+import {
+  Activity,
+  Compass,
+  Crosshair,
+  Loader2,
+  MapPin,
+  RotateCcw,
+  Search,
+  Smartphone,
+  Upload,
+  Volume2,
+  X,
+} from "lucide-react";
 import {
   DEFAULT_SKY_SETTINGS,
   FONT_OPTIONS,
+  PRESET_LOCATIONS,
   type CalendarSystem,
+  type ObserverLocation,
   type PlanetShaderMode,
   type PlanetTextureMode,
+  type ScreenDimnessMode,
+  type SensorDampingMode,
+  type SensorSpeedMode,
   type SkySettings,
   type StarShaderMode,
 } from "../types";
 import { isTtsSupported, listTtsVoices, speakAlert } from "../lib/tts";
+import { estimateMagneticDeclinationDeg, formatCoordDeg } from "../lib/events";
+
+export type SettingsTab = "location" | "controls" | "objects" | "hdri" | "fonts" | "tts";
 
 interface SettingsDrawerProps {
   open: boolean;
+  initialTab?: SettingsTab;
   onClose: () => void;
+  location: ObserverLocation;
+  onChangeLocation: (loc: ObserverLocation) => void;
   settings: SkySettings;
   onUpdate: (patch: Partial<SkySettings>) => void;
   onReset: () => void;
   onSpeakBrief: () => void;
+  onOpenDiagnostics: () => void;
 }
 
-type SettingsTab = "objects" | "hdri" | "fonts" | "tts";
+interface GeoResult {
+  id: number;
+  name: string;
+  admin1?: string;
+  country?: string;
+  latitude: number;
+  longitude: number;
+}
 
 export function SettingsDrawer({
   open,
+  initialTab = "objects",
   onClose,
+  location,
+  onChangeLocation,
   settings,
   onUpdate,
   onReset,
   onSpeakBrief,
+  onOpenDiagnostics,
 }: SettingsDrawerProps) {
-  const [tab, setTab] = useState<SettingsTab>("objects");
+  const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeResults, setPlaceResults] = useState<GeoResult[]>([]);
+  const [searchingPlace, setSearchingPlace] = useState(false);
+  const [locStatus, setLocStatus] = useState<{ kind: "idle" | "error" | "ok"; message: string }>({
+    kind: "idle",
+    message: "",
+  });
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [manualName, setManualName] = useState(location.name);
+  const [manualLat, setManualLat] = useState(location.lat.toFixed(4));
+  const [manualLon, setManualLon] = useState(location.lon.toFixed(4));
+  const [sensorStatus, setSensorStatus] = useState<string>("");
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+    }
+  }, [open, initialTab]);
+
+  useEffect(() => {
+    setManualName(location.name);
+    setManualLat(location.lat.toFixed(4));
+    setManualLon(location.lon.toFixed(4));
+  }, [location.name, location.lat, location.lon]);
 
   useEffect(() => {
     if (!open || !isTtsSupported()) return;
@@ -93,11 +152,120 @@ export function SettingsDrawer({
     }
   };
 
+  const magDeclination = estimateMagneticDeclinationDeg(location.lat, location.lon);
+
+  const handleUseGps = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setLocStatus({ kind: "error", message: "Geolocation is not supported in this browser." });
+      return;
+    }
+    setGpsLoading(true);
+    setLocStatus({ kind: "idle", message: "" });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lon = Number(pos.coords.longitude.toFixed(4));
+        onChangeLocation({ name: "GPS Location", lat, lon });
+        setLocStatus({
+          kind: "ok",
+          message: `Updated to GPS (${formatCoordDeg(lat, "N", "S")}, ${formatCoordDeg(lon, "E", "W")}).`,
+        });
+        setGpsLoading(false);
+      },
+      (err) => {
+        setLocStatus({
+          kind: "error",
+          message: err.message || "Unable to retrieve device location.",
+        });
+        setGpsLoading(false);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
+    );
+  };
+
+  const handleSearchPlace = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const q = placeQuery.trim();
+    if (q.length < 2) return;
+    setSearchingPlace(true);
+    setLocStatus({ kind: "idle", message: "" });
+    try {
+      const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&format=json`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error("Location search failed.");
+      const data = (await res.json()) as { results?: GeoResult[] };
+      const results = data.results ?? [];
+      setPlaceResults(results);
+      if (results.length === 0) {
+        setLocStatus({ kind: "error", message: `No places found matching "${q}".` });
+      }
+    } catch (err) {
+      setLocStatus({
+        kind: "error",
+        message: err instanceof Error ? err.message : "Could not reach place search.",
+      });
+    } finally {
+      setSearchingPlace(false);
+    }
+  };
+
+  const handleApplyManualCoords = (e: React.FormEvent) => {
+    e.preventDefault();
+    const lat = Number(manualLat);
+    const lon = Number(manualLon);
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+      setLocStatus({ kind: "error", message: "Latitude must be between -90° and +90°." });
+      return;
+    }
+    if (!Number.isFinite(lon) || lon < -180 || lon > 180) {
+      setLocStatus({ kind: "error", message: "Longitude must be between -180° and +180°." });
+      return;
+    }
+    const cleanName = manualName.trim() || `Custom (${lat.toFixed(2)}°, ${lon.toFixed(2)}°)`;
+    onChangeLocation({ name: cleanName, lat, lon });
+    setLocStatus({ kind: "ok", message: `Observer set to ${cleanName}.` });
+  };
+
+  const handleSelectTrackingMode = async (mode: "manual" | "auto") => {
+    if (mode === "manual") {
+      onUpdate({ trackingMode: "manual" });
+      setSensorStatus("Manual touch / drag mode active.");
+      return;
+    }
+    const hasApi = typeof window !== "undefined" && "DeviceOrientationEvent" in window;
+    if (!hasApi) {
+      onUpdate({ trackingMode: "auto" });
+      setSensorStatus("Device orientation API unavailable on this browser; drag still works.");
+      return;
+    }
+    const maybeIos = DeviceOrientationEvent as unknown as {
+      requestPermission?: () => Promise<"granted" | "denied">;
+    };
+    if (typeof maybeIos.requestPermission === "function") {
+      try {
+        const perm = await maybeIos.requestPermission();
+        if (perm === "granted") {
+          onUpdate({ trackingMode: "auto" });
+          setSensorStatus("Motion sensors enabled — point your device at the sky.");
+        } else {
+          setSensorStatus("Motion sensor permission was denied. Staying in Manual mode.");
+        }
+      } catch {
+        setSensorStatus("Could not request motion sensor permission.");
+      }
+    } else {
+      onUpdate({ trackingMode: "auto" });
+      setSensorStatus("Auto sensor mode enabled (active on devices with compass/gyroscope).");
+    }
+  };
+
   const tabs: { id: SettingsTab; label: string }[] = [
+    { id: "location", label: "Location" },
+    { id: "controls", label: "Controls" },
     { id: "objects", label: "Objects" },
-    { id: "hdri", label: "HDRI & Calendar" },
+    { id: "hdri", label: "HDRI" },
     { id: "fonts", label: "Fonts" },
-    { id: "tts", label: "TTS Alerts" },
+    { id: "tts", label: "Alerts" },
   ];
 
   return (
@@ -109,15 +277,17 @@ export function SettingsDrawer({
       aria-label="Sky Map Settings"
     >
       <div
-        className="flex h-full w-full max-w-md flex-col border-l border-[#372f27] bg-[#16120e] text-slate-100 shadow-2xl"
+        className="flex h-full w-full max-w-md flex-col border-l border-[#372f27] bg-[#16120e] text-[#f6f1e9] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-[#372f27] px-5 py-4">
-          <h2 className="text-lg font-semibold text-white">Settings</h2>
+          <h2 className="font-display text-2xl font-semibold tracking-tight text-[#faf7f2]">
+            Settings
+          </h2>
           <div className="flex items-center gap-2">
             <button
               onClick={onReset}
-              className="inline-flex items-center gap-1 rounded-lg border border-[#372f27] px-2.5 py-1.5 text-xs text-slate-300 transition hover:bg-[#2c251e]"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#372f27] px-2.5 py-1.5 text-xs text-[#d5cab9] transition hover:bg-[#2c251e]"
               title="Reset all settings to defaults"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -125,7 +295,7 @@ export function SettingsDrawer({
             </button>
             <button
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-[#2c251e] hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-[#b8ac9b] transition hover:bg-[#2c251e] hover:text-white"
               aria-label="Close settings"
             >
               <X className="h-4 w-4" />
@@ -133,15 +303,15 @@ export function SettingsDrawer({
           </div>
         </div>
 
-        <div className="flex gap-1 border-b border-[#372f27] px-4 py-2.5">
+        <div className="flex gap-1 overflow-x-auto border-b border-[#372f27] px-4 py-2.5">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
-              className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
                 tab === t.id
                   ? "bg-amber-500 text-[#120f0c]"
-                  : "text-slate-400 hover:bg-[#211b16] hover:text-slate-200"
+                  : "text-[#b8ac9b] hover:bg-[#211b16] hover:text-[#faf7f2]"
               }`}
             >
               {t.label}
@@ -150,6 +320,419 @@ export function SettingsDrawer({
         </div>
 
         <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5 text-sm">
+          {tab === "location" && (
+            <>
+              <div className="rounded-xl border border-[#372f27] bg-[#1f1a15] p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[11px] font-medium text-[#9e9181]">Active Observatory</p>
+                    <p className="mt-0.5 text-sm font-semibold text-[#faf7f2]">{location.name}</p>
+                    <p className="tabular-nums mt-0.5 text-xs text-[#cfc4b4]">
+                      {formatCoordDeg(location.lat, "N", "S")} ·{" "}
+                      {formatCoordDeg(location.lon, "E", "W")}
+                    </p>
+                  </div>
+                  <MapPin className="h-4 w-4 shrink-0 text-amber-400" />
+                </div>
+                <div className="mt-3 flex items-center justify-between border-t border-[#2e2720] pt-2.5 text-[11px] text-[#b8ac9b]">
+                  <span>Estimated Magnetic Declination</span>
+                  <span className="tabular-nums font-medium text-amber-300">
+                    {magDeclination >= 0 ? "+" : ""}
+                    {magDeclination.toFixed(1)}°
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleUseGps}
+                disabled={gpsLoading}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-semibold text-[#120f0c] transition hover:bg-amber-400 disabled:opacity-60"
+              >
+                {gpsLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Crosshair className="h-4 w-4" />
+                )}
+                {gpsLoading ? "Getting GPS coordinates..." : "Use My Current GPS Location"}
+              </button>
+
+              {locStatus.message && (
+                <div
+                  className={`rounded-lg border px-3 py-2 text-xs ${
+                    locStatus.kind === "error"
+                      ? "border-rose-500/40 bg-rose-500/10 text-rose-200"
+                      : "border-emerald-500/40 bg-emerald-500/10 text-emerald-200"
+                  }`}
+                >
+                  {locStatus.message}
+                </div>
+              )}
+
+              <form onSubmit={(e) => void handleSearchPlace(e)} className="space-y-2">
+                <label className="block text-xs font-medium text-[#b8ac9b]">
+                  Search City or Place Name
+                </label>
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#9e9181]" />
+                    <input
+                      type="text"
+                      value={placeQuery}
+                      onChange={(e) => setPlaceQuery(e.target.value)}
+                      placeholder="e.g. Flagstaff, Reykjavik, Kyoto..."
+                      className="w-full rounded-lg border border-[#3d342b] bg-[#211b16] py-2 pl-8 pr-3 text-xs text-[#faf7f2] placeholder-[#7f7466] focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={searchingPlace}
+                    className="shrink-0 rounded-lg border border-[#3d342b] bg-[#26201a] px-3 py-2 text-xs font-medium text-[#f6f1e9] transition hover:bg-[#332a22] disabled:opacity-60"
+                  >
+                    {searchingPlace ? "Searching..." : "Search"}
+                  </button>
+                </div>
+                {placeResults.length > 0 && (
+                  <div className="max-h-44 space-y-1 overflow-y-auto rounded-lg border border-[#372f27] bg-[#1a1511] p-1.5">
+                    {placeResults.map((r) => {
+                      const label = [r.name, r.admin1, r.country].filter(Boolean).join(", ");
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            const lat = Number(r.latitude.toFixed(4));
+                            const lon = Number(r.longitude.toFixed(4));
+                            const shortName = r.country ? `${r.name}, ${r.country}` : r.name;
+                            onChangeLocation({ name: shortName, lat, lon });
+                            setPlaceResults([]);
+                            setPlaceQuery("");
+                            setLocStatus({ kind: "ok", message: `Set location to ${label}.` });
+                          }}
+                          className="flex w-full items-center justify-between rounded-md px-2.5 py-2 text-left text-xs text-[#e6dfd3] transition hover:bg-amber-500/20 hover:text-white"
+                        >
+                          <span className="truncate pr-2 font-medium">{label}</span>
+                          <span className="tabular-nums shrink-0 text-[10px] text-[#9e9181]">
+                            {r.latitude.toFixed(2)}°, {r.longitude.toFixed(2)}°
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </form>
+
+              <form
+                onSubmit={handleApplyManualCoords}
+                className="space-y-3 rounded-xl border border-[#372f27] bg-[#1f1a15]/70 p-3.5"
+              >
+                <div className="text-xs font-medium text-[#e6dfd3]">Manual Latitude &amp; Longitude</div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#9e9181]">Location Label</label>
+                  <input
+                    type="text"
+                    value={manualName}
+                    onChange={(e) => setManualName(e.target.value)}
+                    className="w-full rounded-lg border border-[#3d342b] bg-[#16120e] px-2.5 py-1.5 text-xs text-[#faf7f2] focus:border-amber-500 focus:outline-none"
+                    placeholder="My Backyard"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#9e9181]">
+                      Latitude (-90 to 90)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={-90}
+                      max={90}
+                      value={manualLat}
+                      onChange={(e) => setManualLat(e.target.value)}
+                      className="tabular-nums w-full rounded-lg border border-[#3d342b] bg-[#16120e] px-2.5 py-1.5 text-xs text-[#faf7f2] focus:border-amber-500 focus:outline-none"
+                      aria-label="Manual latitude"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#9e9181]">
+                      Longitude (-180 to 180)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      min={-180}
+                      max={180}
+                      value={manualLon}
+                      onChange={(e) => setManualLon(e.target.value)}
+                      className="tabular-nums w-full rounded-lg border border-[#3d342b] bg-[#16120e] px-2.5 py-1.5 text-xs text-[#faf7f2] focus:border-amber-500 focus:outline-none"
+                      aria-label="Manual longitude"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full rounded-lg border border-amber-500/50 bg-amber-500/15 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+                >
+                  Apply Coordinates
+                </button>
+              </form>
+
+              <div>
+                <label className="mb-2 block text-xs font-medium text-[#9e9181]">
+                  Dark-Sky Observatory Presets
+                </label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {PRESET_LOCATIONS.map((preset) => {
+                    const active =
+                      Math.abs(preset.lat - location.lat) < 0.01 &&
+                      Math.abs(preset.lon - location.lon) < 0.01;
+                    return (
+                      <button
+                        key={preset.name}
+                        type="button"
+                        onClick={() => {
+                          onChangeLocation(preset);
+                          setLocStatus({ kind: "ok", message: `Moved observatory to ${preset.name}.` });
+                        }}
+                        className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                          active
+                            ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                            : "border-[#372f27] bg-[#211b16] text-[#d5cab9] hover:bg-[#2c251e]"
+                        }`}
+                      >
+                        <div className="truncate font-medium">{preset.name}</div>
+                        <div className="tabular-nums text-[10px] text-[#9e9181]">
+                          {preset.lat.toFixed(1)}°, {preset.lon.toFixed(1)}°
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-3 border-t border-[#372f27] pt-4">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <Compass className="h-3.5 w-3.5" />
+                  Compass &amp; Magnetic Calibration
+                </div>
+                <ToggleField
+                  label="Use Magnetic Declination (True North)"
+                  checked={settings.useMagneticCorrection}
+                  onChange={(v) => onUpdate({ useMagneticCorrection: v })}
+                />
+                <SliderField
+                  label="Manual Compass Adjustment"
+                  value={settings.manualCompassAdjustmentDeg}
+                  min={-45}
+                  max={45}
+                  step={0.5}
+                  format={(v) => `${v > 0 ? "+" : ""}${v.toFixed(1)}°`}
+                  onChange={(v) => onUpdate({ manualCompassAdjustmentDeg: v })}
+                />
+              </div>
+            </>
+          )}
+
+          {tab === "controls" && (
+            <>
+              <div className="space-y-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <Smartphone className="h-3.5 w-3.5" />
+                  Navigation Mode
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectTrackingMode("manual")}
+                    className={`rounded-lg border px-3 py-2.5 text-xs font-medium transition ${
+                      settings.trackingMode === "manual"
+                        ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                        : "border-[#372f27] bg-[#211b16] text-[#d5cab9] hover:bg-[#2c251e]"
+                    }`}
+                  >
+                    Manual Drag
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSelectTrackingMode("auto")}
+                    className={`rounded-lg border px-3 py-2.5 text-xs font-medium transition ${
+                      settings.trackingMode === "auto"
+                        ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                        : "border-[#372f27] bg-[#211b16] text-[#d5cab9] hover:bg-[#2c251e]"
+                    }`}
+                  >
+                    Auto (Compass / Gyro)
+                  </button>
+                </div>
+                {sensorStatus && <p className="text-[11px] text-[#b8ac9b]">{sensorStatus}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <label className="block text-xs font-medium text-[#b8ac9b]">Viewing Direction</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onUpdate({ viewingDirection: "standard" })}
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                      settings.viewingDirection === "standard"
+                        ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                        : "border-[#372f27] bg-[#211b16] text-[#d5cab9] hover:bg-[#2c251e]"
+                    }`}
+                  >
+                    Standard (Back Camera)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onUpdate({ viewingDirection: "pointer" })}
+                    className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                      settings.viewingDirection === "pointer"
+                        ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                        : "border-[#372f27] bg-[#211b16] text-[#d5cab9] hover:bg-[#2c251e]"
+                    }`}
+                  >
+                    Pointer (Top Edge)
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-xl border border-[#372f27] bg-[#1f1a15]/70 p-3.5">
+                <div className="text-xs font-medium text-[#faf7f2]">Sensor Tuning</div>
+                <div>
+                  <label className="mb-1.5 block text-[11px] text-[#9e9181]">Sensor Speed</label>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(
+                      [
+                        ["slow", "Slow"],
+                        ["standard", "Standard"],
+                        ["fast", "Fast"],
+                      ] as [SensorSpeedMode, string][]
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onUpdate({ sensorSpeed: id })}
+                        className={`rounded-lg border py-1.5 text-xs font-medium transition ${
+                          settings.sensorSpeed === id
+                            ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                            : "border-[#372f27] bg-[#16120e] text-[#cfc4b4] hover:bg-[#26201a]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[11px] text-[#9e9181]">Sensor Damping</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        ["low", "Low"],
+                        ["medium", "Medium"],
+                        ["high", "High"],
+                        ["extra_high", "Extra"],
+                      ] as [SensorDampingMode, string][]
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onUpdate({ sensorDamping: id })}
+                        className={`rounded-lg border py-1.5 text-xs font-medium transition ${
+                          settings.sensorDamping === id
+                            ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                            : "border-[#372f27] bg-[#16120e] text-[#cfc4b4] hover:bg-[#26201a]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <ToggleField
+                  label="Disable Gyroscope (Compass Only)"
+                  checked={settings.disableGyro}
+                  onChange={(v) => onUpdate({ disableGyro: v })}
+                />
+                <ToggleField
+                  label="Reverse Magnetic Z-Axis"
+                  checked={settings.reverseMagneticZ}
+                  onChange={(v) => onUpdate({ reverseMagneticZ: v })}
+                />
+                <ToggleField
+                  label="Auto-Level Horizon"
+                  checked={settings.autoLevelHorizon}
+                  onChange={(v) => onUpdate({ autoLevelHorizon: v })}
+                />
+              </div>
+
+              <div className="space-y-3 border-t border-[#372f27] pt-4">
+                <div className="text-xs font-semibold text-amber-300">
+                  Interaction &amp; Appearance
+                </div>
+                <ToggleField
+                  label="Show Object Info Cards on Tap"
+                  checked={settings.showObjectInfoOnTap}
+                  onChange={(v) => onUpdate({ showObjectInfoOnTap: v })}
+                />
+                <ToggleField
+                  label="Allow Info Card Taps in Auto Mode"
+                  checked={settings.showObjectInfoAutoMode}
+                  onChange={(v) => onUpdate({ showObjectInfoAutoMode: v })}
+                />
+                <ToggleField
+                  label="Show Sky Horizon Gradient"
+                  checked={settings.showSkyGradient}
+                  onChange={(v) => onUpdate({ showSkyGradient: v })}
+                />
+                <ToggleField
+                  label="Sound Effects"
+                  checked={settings.soundEffects}
+                  onChange={(v) => onUpdate({ soundEffects: v })}
+                />
+
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-[#b8ac9b]">
+                    Night Vision Screen Dimness
+                  </label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {(
+                      [
+                        ["system", "System"],
+                        ["low", "Low"],
+                        ["medium", "Medium"],
+                        ["high", "High"],
+                      ] as [ScreenDimnessMode, string][]
+                    ).map(([id, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => onUpdate({ screenDimness: id })}
+                        className={`rounded-lg border py-1.5 text-xs font-medium transition ${
+                          settings.screenDimness === id
+                            ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                            : "border-[#372f27] bg-[#211b16] text-[#cfc4b4] hover:bg-[#2c251e]"
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onOpenDiagnostics}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#3d342b] bg-[#211b16] px-4 py-2.5 text-xs font-semibold text-[#f6f1e9] transition hover:border-amber-500/50 hover:bg-[#2c251e]"
+              >
+                <Activity className="h-4 w-4 text-amber-400" />
+                Open Live Diagnostics
+              </button>
+            </>
+          )}
+
           {tab === "objects" && (
             <>
               <div>
@@ -357,14 +940,14 @@ export function SettingsDrawer({
                     <button
                       type="button"
                       onClick={() => onUpdate({ hdriOffsetDeg: 0 })}
-                      className="rounded-md border border-[#43392f] bg-slate-800/80 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                      className="rounded-md border border-[#43392f] bg-[#2a231c] px-2 py-1 text-[11px] text-[#e6dfd3] hover:bg-[#372e25]"
                     >
                       Center 0°
                     </button>
                     <button
                       type="button"
                       onClick={() => onUpdate({ hdriOffsetDeg: 180 })}
-                      className="rounded-md border border-[#43392f] bg-slate-800/80 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                      className="rounded-md border border-[#43392f] bg-[#2a231c] px-2 py-1 text-[11px] text-[#e6dfd3] hover:bg-[#372e25]"
                     >
                       Shift 180°
                     </button>
@@ -396,7 +979,7 @@ export function SettingsDrawer({
                   <code className="text-amber-300">.jpg</code> file directly in your browser.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2a231c] px-3 py-1.5 text-xs font-medium text-[#f6f1e9] transition hover:bg-[#372e25]">
                     <Upload className="h-3.5 w-3.5" />
                     Load Local HDR/Image
                     <input
@@ -451,7 +1034,7 @@ export function SettingsDrawer({
                   onChange={(v) => onUpdate({ earthSkyBlend: v })}
                 />
                 <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#2a231c] px-3 py-1.5 text-xs font-medium text-[#f6f1e9] transition hover:bg-[#372e25]">
                     <Upload className="h-3.5 w-3.5" />
                     Load Earth HDR/Image
                     <input
@@ -713,7 +1296,7 @@ function SliderField({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full accent-sky-500"
+        className="w-full accent-amber-500"
       />
     </div>
   );
@@ -730,14 +1313,14 @@ function ToggleField({
 }) {
   return (
     <label className="flex cursor-pointer items-center justify-between gap-3">
-      <span className="text-xs font-medium text-slate-200">{label}</span>
+      <span className="text-xs font-medium text-[#e6dfd3]">{label}</span>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={`relative h-5 w-9 shrink-0 rounded-full transition ${
-          checked ? "bg-amber-500" : "bg-slate-700"
+          checked ? "bg-amber-500" : "bg-[#3d342b]"
         }`}
       >
         <span

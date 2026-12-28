@@ -489,7 +489,15 @@ export function SkyMapView({
     const lAlpha = settings.labelOpacity;
 
     // 0. Sky background gradient + distortion-free spherical Gaia HDRI reprojection
-    ctx.fillStyle = "#03050a";
+    if (settings.showSkyGradient) {
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
+      bgGrad.addColorStop(0, "#02040a");
+      bgGrad.addColorStop(0.6, "#090f1f");
+      bgGrad.addColorStop(1, "#161922");
+      ctx.fillStyle = bgGrad;
+    } else {
+      ctx.fillStyle = "#000000";
+    }
     ctx.fillRect(0, 0, width, height);
 
     const hasSky = Boolean(settings.hdriEnabled && hdriPixelsRef.current);

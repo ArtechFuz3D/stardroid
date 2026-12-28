@@ -25,6 +25,7 @@ import {
   raDecToAltAz,
 } from "../lib/astronomy";
 import { eclipticToRaDec, getCalendarSegments } from "../lib/astrology";
+import { estimateMagneticDeclinationDeg } from "../lib/events";
 import {
   createCalendarBandTexture,
   createGlowSpriteTexture,
@@ -1675,6 +1676,28 @@ export function SkyMap3DView({
     renderer.domElement.addEventListener("pointercancel", onPointerUp);
     renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
 
+    const sensorRef = {
+      hasData: false,
+      alpha: 0,
+      beta: 0,
+      gamma: 0,
+      webkitCompassHeading: null as number | null,
+    };
+    const onDeviceOrientation = (ev: DeviceOrientationEvent) => {
+      if (ev.alpha === null && ev.beta === null && ev.gamma === null) return;
+      sensorRef.hasData = true;
+      if (ev.alpha !== null) sensorRef.alpha = ev.alpha;
+      if (ev.beta !== null) sensorRef.beta = ev.beta;
+      if (ev.gamma !== null) sensorRef.gamma = ev.gamma;
+      const webkit = (ev as DeviceOrientationEvent & { webkitCompassHeading?: number })
+        .webkitCompassHeading;
+      sensorRef.webkitCompassHeading = typeof webkit === "number" ? webkit : null;
+    };
+    if (typeof window !== "undefined" && "DeviceOrientationEvent" in window) {
+      window.addEventListener("deviceorientation", onDeviceOrientation);
+    }
+    const _rollQuat = new THREE.Quaternion();
+
     const ro = new ResizeObserver(() => {
       const w = mount.clientWidth || 960;
       const h = mount.clientHeight || 600;
@@ -2282,10 +2305,50 @@ export function SkyMap3DView({
           st.targetAlt = st.alt;
           st.targetAz = st.az;
         } else {
+          let sensorRollRad = 0;
+          if (p.settings.trackingMode === "auto" && sensorRef.hasData && !drag.active) {
+            const magDec = p.settings.useMagneticCorrection
+              ? estimateMagneticDeclinationDeg(p.location.lat, p.location.lon)
+              : 0;
+            const rawAz =
+              sensorRef.webkitCompassHeading !== null
+                ? sensorRef.webkitCompassHeading
+                : (360 - sensorRef.alpha) % 360;
+            const signedAz = p.settings.reverseMagneticZ ? (360 - rawAz) % 360 : rawAz;
+            st.targetAz =
+              (signedAz + magDec + p.settings.manualCompassAdjustmentDeg + 360) % 360;
+            // Standard mode points through back camera (beta 90° = horizon); pointer mode uses top edge.
+            const pitchOffset = p.settings.viewingDirection === "pointer" ? 0 : -90;
+            st.targetAlt = THREE.MathUtils.clamp(sensorRef.beta + pitchOffset, -88, 88);
+            if (!p.settings.autoLevelHorizon) {
+              sensorRollRad = THREE.MathUtils.clamp(sensorRef.gamma, -45, 45) * DEG_TO_RAD;
+            }
+          }
+
           let dAz = (st.targetAz - st.az) % 360;
           if (dAz > 180) dAz -= 360;
           if (dAz < -180) dAz += 360;
-          const damp = isSoftwareGl || drag.active ? 1 : 1 - Math.exp(-14 * dt);
+
+          let dampRate = 14;
+          if (p.settings.trackingMode === "auto" && sensorRef.hasData && !drag.active) {
+            const speedMul =
+              p.settings.sensorSpeed === "fast"
+                ? 1.5
+                : p.settings.sensorSpeed === "slow"
+                  ? 0.55
+                  : 1.0;
+            const baseDamp =
+              p.settings.sensorDamping === "low"
+                ? 18
+                : p.settings.sensorDamping === "medium"
+                  ? 11
+                  : p.settings.sensorDamping === "high"
+                    ? 6.5
+                    : 4.0;
+            dampRate = baseDamp * speedMul * (p.settings.disableGyro ? 0.65 : 1.0);
+          }
+
+          const damp = isSoftwareGl || drag.active ? 1 : 1 - Math.exp(-dampRate * dt);
           st.az = (st.az + dAz * damp + 360) % 360;
           st.alt = THREE.MathUtils.lerp(st.alt, st.targetAlt, damp);
           altAzToWorldVec(st.alt, st.az, 1, _lookDir).normalize();
@@ -2295,7 +2358,15 @@ export function SkyMap3DView({
           _trueUp.crossVectors(_right, _lookDir).normalize();
           _lookMat.makeBasis(_right, _trueUp, _v4.copy(_lookDir).negate());
           camera.quaternion.setFromRotationMatrix(_lookMat);
+          if (Math.abs(sensorRollRad) > 0.001) {
+            _rollQuat.setFromAxisAngle(_lookDir, sensorRollRad);
+            camera.quaternion.premultiply(_rollQuat);
+          }
         }
+      }
+
+      if (scene.background instanceof THREE.Color) {
+        scene.background.setHex(p.settings.showSkyGradient ? 0x070a14 : 0x000000);
       }
 
       // Fade Earth surface HDR cleanly as you climb past the atmosphere into orbit.
@@ -2378,6 +2449,9 @@ export function SkyMap3DView({
       ro.disconnect();
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      if (typeof window !== "undefined" && "DeviceOrientationEvent" in window) {
+        window.removeEventListener("deviceorientation", onDeviceOrientation);
+      }
       audioEngine.dispose();
       craftRigs.dispose();
       earthGlobe.dispose();

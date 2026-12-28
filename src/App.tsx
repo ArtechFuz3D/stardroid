@@ -3,6 +3,7 @@ import {
   Activity,
   BookOpen,
   Box,
+  CalendarClock,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -30,6 +31,7 @@ import {
   Search,
   Settings,
   SlidersHorizontal,
+  Smartphone,
   Sparkles,
   Star,
   SunMedium,
@@ -74,14 +76,41 @@ import { speakAlert } from "./lib/tts";
 import { SkyMapView } from "./components/SkyMapView";
 import { SkyMap3DView } from "./components/SkyMap3DView";
 import { FlightHud } from "./components/FlightHud";
-import { SettingsDrawer } from "./components/SettingsDrawer";
+import { SettingsDrawer, type SettingsTab } from "./components/SettingsDrawer";
 import { CloudForecastView } from "./components/CloudForecastView";
 import { CatalogView } from "./components/CatalogView";
 import { ObjectInfoModal } from "./components/ObjectInfoModal";
+import { DiagnosticsModal } from "./components/DiagnosticsModal";
+import { TimeTravelModal } from "./components/TimeTravelModal";
 import { LandingPage, type TourLaunchOptions } from "./components/LandingPage";
 import { AstrolabeTransition } from "./components/AstrolabeTransition";
 
 const SETTINGS_STORAGE_KEY = "skymap_astro_settings_v1";
+const LOCATION_STORAGE_KEY = "skymap_observer_location_v1";
+
+function loadInitialLocation(): ObserverLocation {
+  try {
+    const raw = window.localStorage.getItem(LOCATION_STORAGE_KEY);
+    if (!raw) return PRESET_LOCATIONS[0]!;
+    const parsed = JSON.parse(raw) as Partial<ObserverLocation>;
+    if (
+      typeof parsed.name === "string" &&
+      typeof parsed.lat === "number" &&
+      Number.isFinite(parsed.lat) &&
+      parsed.lat >= -90 &&
+      parsed.lat <= 90 &&
+      typeof parsed.lon === "number" &&
+      Number.isFinite(parsed.lon) &&
+      parsed.lon >= -180 &&
+      parsed.lon <= 180
+    ) {
+      return { name: parsed.name, lat: parsed.lat, lon: parsed.lon };
+    }
+  } catch {
+    // Ignore storage errors.
+  }
+  return PRESET_LOCATIONS[0]!;
+}
 
 const DEFAULT_LAYERS: LayerVisibility = {
   stars: true,
@@ -186,7 +215,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
-  const [location, setLocation] = useState<ObserverLocation>(PRESET_LOCATIONS[0]!);
+  const [location, setLocation] = useState<ObserverLocation>(loadInitialLocation);
   const [time, setTime] = useState<Date>(() => new Date());
   const [isPlaying, setIsPlaying] = useState(false);
   const [timeSpeed, setTimeSpeed] = useState<"10m" | "6h" | "1d">("10m");
@@ -194,6 +223,9 @@ export default function App() {
   const [layers, setLayers] = useState<LayerVisibility>(DEFAULT_LAYERS);
   const [settings, setSettings] = useState<SkySettings>(loadInitialSettings);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsTab>("location");
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const [timeTravelOpen, setTimeTravelOpen] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
 
   const [selected, setSelected] = useState<SelectedObject | null>(null);
@@ -233,6 +265,15 @@ export default function App() {
       // Ignore storage quota errors.
     }
   }, [settings]);
+
+  // Persist observer location to localStorage.
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(LOCATION_STORAGE_KEY, JSON.stringify(location));
+    } catch {
+      // Ignore storage quota errors.
+    }
+  }, [location]);
 
   // Apply font customization CSS custom properties at root.
   const activeFontCss = useMemo(
@@ -459,6 +500,20 @@ export default function App() {
   const handleUpdateSettings = useCallback((patch: Partial<SkySettings>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  const openSettings = useCallback((nextTab: SettingsTab = "location") => {
+    setSettingsInitialTab(nextTab);
+    setSettingsOpen(true);
+  }, []);
+
+  const handleCanvasSelectObject = useCallback(
+    (obj: SelectedObject) => {
+      if (!settings.showObjectInfoOnTap) return;
+      if (settings.trackingMode === "auto" && !settings.showObjectInfoAutoMode) return;
+      setSelected(obj);
+    },
+    [settings.showObjectInfoOnTap, settings.showObjectInfoAutoMode, settings.trackingMode],
+  );
 
   const handleLocate = (ra: number, dec: number) => {
     setTab("sky");
@@ -728,6 +783,15 @@ export default function App() {
     );
   }
 
+  const nightBrightness =
+    nightVision && settings.screenDimness !== "system"
+      ? settings.screenDimness === "high"
+        ? 0.5
+        : settings.screenDimness === "medium"
+          ? 0.68
+          : 0.85
+      : null;
+
   return (
     <div
       className={`flex h-screen flex-col overflow-hidden bg-[#120f0c] text-[#f6f1e9] md:flex-row ${
@@ -738,6 +802,7 @@ export default function App() {
           "--app-font-family": activeFontCss,
           "--app-font-scale": String(settings.fontScale),
           fontFamily: "var(--app-font-family)",
+          ...(nightBrightness !== null ? { filter: `brightness(${nightBrightness})` } : {}),
         } as React.CSSProperties
       }
     >
@@ -762,7 +827,7 @@ export default function App() {
         </button>
         <button
           type="button"
-          onClick={() => setSettingsOpen(true)}
+          onClick={() => openSettings("location")}
           className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#372f27] bg-[#1f1a15] text-[#e6dfd3] hover:border-amber-500/60"
           aria-label="Open Settings"
         >
@@ -846,6 +911,11 @@ export default function App() {
                   className="w-full bg-transparent text-xs text-[#f6f1e9] focus:outline-none"
                   aria-label="Observer location"
                 >
+                  {!PRESET_LOCATIONS.some((p) => p.name === location.name) && (
+                    <option value={location.name} className="bg-[#1b1713]">
+                      {location.name}
+                    </option>
+                  )}
                   {PRESET_LOCATIONS.map((p) => (
                     <option key={p.name} value={p.name} className="bg-[#1b1713]">
                       {p.name}
@@ -853,6 +923,28 @@ export default function App() {
                   ))}
                 </select>
               </label>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  openSettings("location");
+                }}
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-amber-300 hover:bg-[#26201a]"
+              >
+                <Crosshair className="h-4 w-4 shrink-0" />
+                <span>GPS / Custom Location</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setDiagnosticsOpen(true);
+                }}
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#cfc4b4] hover:bg-[#26201a]"
+              >
+                <Activity className="h-4 w-4 shrink-0" />
+                <span>Diagnostics</span>
+              </button>
               <button
                 onClick={handleReturnToLanding}
                 className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#b8ac9b] hover:bg-[#26201a] hover:text-[#faf7f2]"
@@ -966,7 +1058,17 @@ export default function App() {
           {/* Observer Location Selector */}
           {sidebarExpanded && (
             <div className="border-t border-[#2b241d] pt-4">
-              <p className="mb-1.5 px-1 text-[11px] font-medium text-[#9e9181]">Observatory</p>
+              <div className="mb-1.5 flex items-center justify-between px-1">
+                <p className="text-[11px] font-medium text-[#9e9181]">Observatory</p>
+                <button
+                  type="button"
+                  onClick={() => openSettings("location")}
+                  className="text-[11px] font-medium text-amber-300 transition hover:text-amber-200 hover:underline"
+                  title="Set GPS, search city, or enter custom coordinates"
+                >
+                  GPS / Edit
+                </button>
+              </div>
               <label className="flex items-center gap-2 rounded-lg border border-[#372f27] bg-[#1f1a15] px-2.5 py-2 text-xs text-[#e6dfd3]">
                 <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 <select
@@ -1013,7 +1115,19 @@ export default function App() {
           </button>
 
           <button
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => setDiagnosticsOpen(true)}
+            className={`flex items-center rounded-lg py-2 text-xs font-medium text-[#cfc4b4] transition-colors hover:bg-[#241e18] hover:text-[#faf7f2] ${
+              sidebarExpanded ? "gap-3 px-3" : "justify-center px-2"
+            }`}
+            title="Open live Diagnostics"
+            aria-label="Open Diagnostics"
+          >
+            <Activity className="h-4 w-4 shrink-0" />
+            {sidebarExpanded && <span className="whitespace-nowrap">Diagnostics</span>}
+          </button>
+
+          <button
+            onClick={() => openSettings("location")}
             className={`flex items-center rounded-lg py-2 text-xs font-medium text-[#cfc4b4] transition-colors hover:bg-[#241e18] hover:text-[#faf7f2] ${
               sidebarExpanded ? "gap-3 px-3" : "justify-center px-2"
             }`}
@@ -1066,7 +1180,7 @@ export default function App() {
                 settings={settings}
                 trackedObject={trackedObject}
                 focusTarget={focusTarget}
-                onSelectObject={setSelected}
+                onSelectObject={handleCanvasSelectObject}
                 onStopTracking={handleStopTracking}
                 onViewTelemetry={handleTelemetry}
                 flyMode={flyMode}
@@ -1098,7 +1212,7 @@ export default function App() {
                 settings={settings}
                 trackedObject={trackedObject}
                 focusTarget={focusTarget}
-                onSelectObject={setSelected}
+                onSelectObject={handleCanvasSelectObject}
                 onStopTracking={handleStopTracking}
                 onViewTelemetry={handleTelemetry}
               />
@@ -1133,7 +1247,7 @@ export default function App() {
                         ? "Chinese 28 Xiu"
                         : "Mayan Haab′"}
                 </span>
-                <span className="tabular-nums text-sky-300">
+                <span className="tabular-nums text-amber-300">
                   Δ {angles.ayanamsaDeg.toFixed(1)}°
                 </span>
               </div>
@@ -1338,6 +1452,25 @@ export default function App() {
                       </button>
 
                       <button
+                        onClick={() => {
+                          if (settings.trackingMode === "auto") {
+                            handleUpdateSettings({ trackingMode: "manual" });
+                          } else {
+                            openSettings("controls");
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
+                          settings.trackingMode === "auto"
+                            ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                            : "border-[#372f27] bg-[#211b16] text-[#9e9181] hover:text-[#f6f1e9]"
+                        }`}
+                        title="Toggle Manual drag vs Auto compass/gyro navigation"
+                      >
+                        <Smartphone className="h-3 w-3" />
+                        {settings.trackingMode === "auto" ? "Auto" : "Manual"}
+                      </button>
+
+                      <button
                         onClick={handleToggleFlyMode}
                         className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
                           flyMode
@@ -1398,7 +1531,7 @@ export default function App() {
                       </button>
 
                       <button
-                        onClick={() => setSettingsOpen(true)}
+                        onClick={() => openSettings("objects")}
                         className="inline-flex items-center gap-1 rounded-lg border border-[#372f27] bg-[#211b16] px-2 py-1 text-[11px] font-medium text-[#cfc4b4] transition hover:bg-[#2c251e] hover:text-white"
                         title="Customize shaders, textures, fonts & alerts"
                       >
@@ -1475,6 +1608,15 @@ export default function App() {
                         aria-label="Observation date and time"
                       />
                       <button
+                        type="button"
+                        onClick={() => setTimeTravelOpen(true)}
+                        className="inline-flex h-7 items-center gap-1 rounded-lg border border-[#372f27] bg-[#211b16] px-2 text-[11px] font-medium text-[#e6dfd3] transition hover:border-amber-500/50 hover:text-white"
+                        title="Open Time Travel Event Presets"
+                      >
+                        <CalendarClock className="h-3.5 w-3.5 text-amber-400" />
+                        <span className="hidden sm:inline">Events</span>
+                      </button>
+                      <button
                         onClick={() => {
                           setIsPlaying(false);
                           setTime(new Date());
@@ -1530,11 +1672,45 @@ export default function App() {
 
       <SettingsDrawer
         open={settingsOpen}
+        initialTab={settingsInitialTab}
         onClose={() => setSettingsOpen(false)}
+        location={location}
+        onChangeLocation={setLocation}
         settings={settings}
         onUpdate={handleUpdateSettings}
         onReset={() => setSettings(DEFAULT_SKY_SETTINGS)}
         onSpeakBrief={handleSpeakBrief}
+        onOpenDiagnostics={() => {
+          setSettingsOpen(false);
+          setDiagnosticsOpen(true);
+        }}
+      />
+
+      <DiagnosticsModal
+        open={diagnosticsOpen}
+        onClose={() => setDiagnosticsOpen(false)}
+        location={location}
+        time={time}
+        telemetry={telemetry}
+        settings={settings}
+        counts={{
+          stars: stars.length,
+          constellations: constellations.length,
+          dsos: dsos.length,
+          catalog: Object.keys(catalog).length,
+        }}
+        onOpenLocationSettings={() => openSettings("location")}
+      />
+
+      <TimeTravelModal
+        open={timeTravelOpen}
+        onClose={() => setTimeTravelOpen(false)}
+        currentTime={time}
+        onJumpToTime={(next) => {
+          setIsPlaying(false);
+          setTime(next);
+          pushAlert("info", `Jumped sky clock to ${next.toLocaleString()}.`, false);
+        }}
       />
     </div>
   );
