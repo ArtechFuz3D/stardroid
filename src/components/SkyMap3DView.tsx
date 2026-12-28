@@ -13,6 +13,10 @@ import type {
   SkySettings,
   SkyStar,
   SolarSystemPosition,
+  FlightControlInput,
+  FlightNavTarget,
+  FlightTelemetry,
+  VehicleMode,
 } from "../types";
 import {
   getEclipticPoints,
@@ -27,10 +31,37 @@ import {
   createPlanetProceduralTexture,
   createSaturnRingTexture,
   detectSoftwareWebGL,
+  EARTH_GROUND_HDRI_URL,
   GAIA_HDRI_ASSET_URL,
   getConstellationArtUrl,
   NASA_PLANET_IMAGE_MAP,
 } from "../lib/skyTextures";
+import {
+  AIRPLANE_CEILING_KM,
+  computeGravityG,
+  FLIGHT_MILESTONES,
+  FlightAudioEngine,
+  getFlightZone,
+  KARMAN_ALT_KM,
+  loadFlightRecord,
+  saveFlightRecord,
+} from "../lib/flight";
+import {
+  buildCraftRigs,
+  buildEarthGlobeRig,
+  buildFlightBeacons,
+  buildWarpStreaks,
+} from "./flightRig3d";
+import { buildSolarSystem3D } from "./solarSystem3d";
+import {
+  computeSolarBodyPositions,
+  formatNavDistanceKm,
+  getSolarBodySpec,
+  loadExploredBodies,
+  saveExploredBodies,
+  SOLAR_KM_PER_UNIT,
+  SOLAR_SYSTEM_BODIES,
+} from "../lib/solarSystemNav";
 
 interface SkyMap3DViewProps {
   stars: SkyStar[];
@@ -50,6 +81,18 @@ interface SkyMap3DViewProps {
   onSelectObject: (obj: SelectedObject) => void;
   onStopTracking: () => void;
   onViewTelemetry?: (alt: number, az: number, fov: number) => void;
+  flyMode?: boolean;
+  vehicleMode?: VehicleMode;
+  flightControlRef?: React.MutableRefObject<FlightControlInput>;
+  onFlightTelemetry?: (t: FlightTelemetry) => void;
+  onFlightMilestone?: (message: string, points: number) => void;
+  onRequestSwitchVehicle?: (vehicle: VehicleMode) => void;
+  onExitFlyMode?: () => void;
+  navTarget?: FlightNavTarget | null;
+  navAutopilot?: boolean;
+  navMarkerRef?: React.RefObject<HTMLDivElement | null>;
+  onToggleAutopilot?: () => void;
+  onDisengageAutopilot?: () => void;
 }
 
 const SKY_RADIUS = 100;
@@ -142,11 +185,19 @@ const HDRI_VERT = /* glsl */ `
 
 const HDRI_FRAG = /* glsl */ `
   uniform sampler2D uMap;
+  uniform sampler2D uGroundMap;
   uniform mat4 uInvProj;
   uniform mat3 uViewToEq;
+  uniform mat3 uViewToWorld;
   uniform float uExposure;
   uniform float uOpacity;
   uniform float uHasMap;
+  uniform float uGalaxyEnabled;
+  uniform float uHasGround;
+  uniform float uGroundExposure;
+  uniform float uGroundPresence;
+  uniform float uEarthSkyBlend;
+  uniform float uGroundVScale;
   uniform int uFrameMode;
   uniform float uLonOffset;
   uniform float uFlipX;
@@ -159,43 +210,61 @@ const HDRI_FRAG = /* glsl */ `
 
   void main() {
     vec3 skyBg = vec3(0.0009, 0.0018, 0.0045);
-    if (uHasMap < 0.5) {
-      gl_FragColor = vec4(skyBg, 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-      return;
-    }
-
     vec4 viewPos = uInvProj * vec4(vNdc, -1.0, 1.0);
     vec3 viewDir = normalize(viewPos.xyz / max(abs(viewPos.w), 1e-6));
-    vec3 eq = normalize(uViewToEq * viewDir);
 
-    float lon;
-    float lat;
-    if (uFrameMode == 1) {
-      // Equatorial (ICRS / J2000) frame: RA in [-PI, PI], Dec in [-PI/2, PI/2]
-      lon = length(eq.xy) > 1e-5 ? atan(eq.y, eq.x) : 0.0;
-      lat = asin(clamp(eq.z, -1.0, 1.0));
-    } else {
-      // Exact IAU 1958 / J2000 Equatorial -> Galactic orthogonal rotation matrix.
-      vec3 gal = vec3(
-        -0.0548755604 * eq.x - 0.8734370902 * eq.y - 0.4838350155 * eq.z,
-         0.4941094279 * eq.x - 0.4448296299 * eq.y + 0.7469822445 * eq.z,
-        -0.8676661490 * eq.x - 0.1980763734 * eq.y + 0.4559837762 * eq.z
-      );
-      lon = length(gal.xy) > 1e-5 ? atan(gal.y, gal.x) : 0.0;
-      lat = asin(clamp(gal.z, -1.0, 1.0));
+    // Galaxy HDR sample (sky-weighted, anchored in Galactic or Equatorial frame).
+    vec3 skyCol = skyBg;
+    if (uHasMap > 0.5 && uGalaxyEnabled > 0.5) {
+      vec3 eq = normalize(uViewToEq * viewDir);
+      float lon;
+      float lat;
+      if (uFrameMode == 1) {
+        lon = length(eq.xy) > 1e-5 ? atan(eq.y, eq.x) : 0.0;
+        lat = asin(clamp(eq.z, -1.0, 1.0));
+      } else {
+        // Exact IAU 1958 / J2000 Equatorial -> Galactic orthogonal rotation matrix.
+        vec3 gal = vec3(
+          -0.0548755604 * eq.x - 0.8734370902 * eq.y - 0.4838350155 * eq.z,
+           0.4941094279 * eq.x - 0.4448296299 * eq.y + 0.7469822445 * eq.z,
+          -0.8676661490 * eq.x - 0.1980763734 * eq.y + 0.4559837762 * eq.z
+        );
+        lon = length(gal.xy) > 1e-5 ? atan(gal.y, gal.x) : 0.0;
+        lat = asin(clamp(gal.z, -1.0, 1.0));
+      }
+      float uSign = uFlipX > 0.5 ? 1.0 : -1.0;
+      float u = fract(0.5 + uSign * (lon / TWO_PI) + uLonOffset);
+      float vSign = uFlipY > 0.5 ? -1.0 : 1.0;
+      float v = clamp(0.5 + vSign * (lat / PI) * uVScale, 0.001, 0.999);
+      vec3 texCol = texture2D(uMap, vec2(u, v)).rgb;
+      skyCol = mix(skyBg, texCol * uExposure, uOpacity);
     }
 
-    // Looking outward from Earth: increasing longitude goes LEFT (East).
-    float uSign = uFlipX > 0.5 ? 1.0 : -1.0;
-    float u = fract(0.5 + uSign * (lon / TWO_PI) + uLonOffset);
-    float vSign = uFlipY > 0.5 ? -1.0 : 1.0;
-    float v = clamp(0.5 + vSign * (lat / PI) * uVScale, 0.001, 0.999);
+    // Earth Surface HDR sample (ground-weighted, anchored in local horizontal alt/az frame).
+    if (uHasGround > 0.5 && uGroundPresence > 0.002) {
+      vec3 worldDir = normalize(uViewToWorld * viewDir);
+      float gAz = length(worldDir.xz) > 1e-5 ? atan(worldDir.x, -worldDir.z) : 0.0;
+      float gAlt = asin(clamp(worldDir.y, -1.0, 1.0));
+      float gu = fract(0.5 - gAz / TWO_PI);
+      float gv = clamp(0.5 + (gAlt / PI) * uGroundVScale, 0.001, 0.999);
+      vec3 groundTex = texture2D(uGroundMap, vec2(gu, gv)).rgb * uGroundExposure;
 
-    vec3 texCol = texture2D(uMap, vec2(u, v)).rgb;
-    vec3 col = mix(skyBg, texCol * uExposure, uOpacity);
-    gl_FragColor = vec4(col, 1.0);
+      // Galaxy image carries sky weight above horizon; Earth surface carries ground weight below.
+      float bandTop = max(0.03, uEarthSkyBlend * 0.34);
+      float skyWeight = smoothstep(-0.04, bandTop, worldDir.y);
+      float groundWeight = (1.0 - skyWeight) * uGroundPresence;
+      float sw = mix(1.0, skyWeight, uGroundPresence);
+
+      // Subtle twilight atmospheric glow along the horizon seam while near Earth.
+      float rim = exp(-abs(worldDir.y - 0.015) * 14.0) * uGroundPresence;
+      vec3 twilightRim = vec3(0.11, 0.16, 0.30) * rim * 0.45;
+      // Keep deep zenith clear for stars by slightly darkening upper twilight portion of ground HDR.
+      vec3 finalCol = (skyCol * sw + groundTex * groundWeight) / max(groundWeight + sw, 1e-4) + twilightRim;
+      gl_FragColor = vec4(finalCol, 1.0);
+    } else {
+      gl_FragColor = vec4(skyCol, 1.0);
+    }
+
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }
@@ -210,11 +279,14 @@ const STAR_VERT = /* glsl */ `
   uniform float uTime;
   varying vec3 vColor;
   varying float vSeed;
+  varying float vWorldY;
   void main() {
     vColor = aColor;
     vSeed = aSeed;
     float twinkle = 0.88 + 0.12 * sin(uTime * 1.9 + aSeed * 37.0);
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldY = worldPos.y / 100.0;
+    vec4 mvPos = viewMatrix * worldPos;
     gl_Position = projectionMatrix * mvPos;
     gl_PointSize = clamp(aSize * uSizeScale * uPixelRatio * twinkle * 2.25, 1.6, 38.0);
   }
@@ -222,12 +294,16 @@ const STAR_VERT = /* glsl */ `
 
 const STAR_FRAG = /* glsl */ `
   uniform int uMode;
+  uniform float uGroundFade;
   varying vec3 vColor;
   varying float vSeed;
+  varying float vWorldY;
   void main() {
     vec2 p = gl_PointCoord - vec2(0.5);
     float d = length(p) * 2.0;
     if (d > 1.0) discard;
+    float horizonVis = mix(1.0, smoothstep(-0.04, 0.045, vWorldY), uGroundFade);
+    if (horizonVis < 0.01) discard;
     float alpha = 0.0;
     if (uMode == 0) {
       alpha = exp(-d * d * 5.2) * 0.95 + exp(-d * d * 1.8) * 0.25;
@@ -242,7 +318,7 @@ const STAR_FRAG = /* glsl */ `
       alpha = pow(max(0.0, 1.0 - d), 1.7) * 0.95;
     }
     vec3 col = mix(vColor, vec3(1.0), smoothstep(0.55, 0.0, d) * 0.55);
-    gl_FragColor = vec4(col, alpha);
+    gl_FragColor = vec4(col, alpha * horizonVis);
   }
 `;
 
@@ -319,6 +395,18 @@ export function SkyMap3DView({
   onSelectObject,
   onStopTracking,
   onViewTelemetry,
+  flyMode = false,
+  vehicleMode = "airplane",
+  flightControlRef,
+  onFlightTelemetry,
+  onFlightMilestone,
+  onRequestSwitchVehicle,
+  onExitFlyMode,
+  navTarget = null,
+  navAutopilot = false,
+  navMarkerRef,
+  onToggleAutopilot,
+  onDisengageAutopilot,
 }: SkyMap3DViewProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const labelLayerRef = useRef<HTMLDivElement>(null);
@@ -341,6 +429,18 @@ export function SkyMap3DView({
     onSelectObject,
     onStopTracking,
     onViewTelemetry,
+    flyMode,
+    vehicleMode,
+    flightControlRef,
+    onFlightTelemetry,
+    onFlightMilestone,
+    onRequestSwitchVehicle,
+    onExitFlyMode,
+    navTarget,
+    navAutopilot,
+    navMarkerRef,
+    onToggleAutopilot,
+    onDisengageAutopilot,
   });
   propsRef.current = {
     stars,
@@ -359,6 +459,18 @@ export function SkyMap3DView({
     onSelectObject,
     onStopTracking,
     onViewTelemetry,
+    flyMode,
+    vehicleMode,
+    flightControlRef,
+    onFlightTelemetry,
+    onFlightMilestone,
+    onRequestSwitchVehicle,
+    onExitFlyMode,
+    navTarget,
+    navAutopilot,
+    navMarkerRef,
+    onToggleAutopilot,
+    onDisengageAutopilot,
   };
 
   // Continuous visual simulation clock so planets/stars/tracking glide smoothly at 60fps.
@@ -467,6 +579,11 @@ export function SkyMap3DView({
     settings.hdriFlipY,
     settings.customHdriUrl,
     settings.customHdriIsHdr,
+    settings.earthGroundEnabled,
+    settings.earthGroundExposure,
+    settings.earthSkyBlend,
+    settings.customGroundUrl,
+    settings.customGroundIsHdr,
     settings.labelOpacity,
     settings.fontScale,
     settings.fontFamily,
@@ -519,8 +636,8 @@ export function SkyMap3DView({
     const camera = new THREE.PerspectiveCamera(
       camStateRef.current.fov,
       (mount.clientWidth || 960) / (mount.clientHeight || 600),
-      0.1,
-      500,
+      0.15,
+      4000,
     );
     camera.position.set(0, 0, 0);
 
@@ -537,6 +654,7 @@ export function SkyMap3DView({
     // Horizon & cardinal ring (stays in horizontal observer frame).
     const horizonGroup = new THREE.Group();
     scene.add(horizonGroup);
+    let flatGroundMesh: THREE.Mesh;
     {
       const ringGeo = new THREE.RingGeometry(SKY_RADIUS * 0.992, SKY_RADIUS * 0.998, 128);
       ringGeo.rotateX(-Math.PI / 2);
@@ -557,7 +675,8 @@ export function SkyMap3DView({
         opacity: 0.42,
         depthWrite: false,
       });
-      horizonGroup.add(new THREE.Mesh(groundGeo, groundMat));
+      flatGroundMesh = new THREE.Mesh(groundGeo, groundMat);
+      horizonGroup.add(flatGroundMesh);
 
       const tickPts: number[] = [];
       for (let az = 0; az < 360; az += 15) {
@@ -595,16 +714,24 @@ export function SkyMap3DView({
       indicatorsGroup.add(nMesh);
     }
 
-    // HDRI Sky Background using an exact per-pixel NDC fullscreen ray shader.
+    // Dual-HDR Sky + Earth Surface Background using an exact per-pixel NDC fullscreen ray shader.
     const hdriGeo = new THREE.PlaneGeometry(2, 2);
     const hdriMat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: null },
+        uGroundMap: { value: null },
         uInvProj: { value: new THREE.Matrix4() },
         uViewToEq: { value: new THREE.Matrix3() },
+        uViewToWorld: { value: new THREE.Matrix3() },
         uExposure: { value: 0.75 },
         uOpacity: { value: 0.94 },
         uHasMap: { value: 0 },
+        uGalaxyEnabled: { value: 1 },
+        uHasGround: { value: 0 },
+        uGroundExposure: { value: 1.05 },
+        uGroundPresence: { value: 1 },
+        uEarthSkyBlend: { value: 0.48 },
+        uGroundVScale: { value: 1 },
         uFrameMode: { value: 0 },
         uLonOffset: { value: 0 },
         uFlipX: { value: 0 },
@@ -625,50 +752,153 @@ export function SkyMap3DView({
     const texLoader = new THREE.TextureLoader();
     const hdrLoader = new HDRLoader();
     let loadedHdriKey = "";
+    let loadedGroundKey = "";
 
     const updateHdri = () => {
       const s = propsRef.current.settings;
-      hdriMesh.visible = s.hdriEnabled;
+      hdriMat.uniforms.uGalaxyEnabled.value = s.hdriEnabled ? 1 : 0;
+      hdriMesh.visible = s.hdriEnabled || s.earthGroundEnabled;
       // Scale exposure cleanly so the Milky Way sits richly behind crisp stars without washing out.
       hdriMat.uniforms.uExposure.value = Math.max(0.12, Math.min(2.2, s.hdriExposure * 0.65));
       hdriMat.uniforms.uFrameMode.value = s.hdriFrame === "equatorial" ? 1 : 0;
       hdriMat.uniforms.uLonOffset.value = s.hdriOffsetDeg / 360;
       hdriMat.uniforms.uFlipX.value = s.hdriFlipX ? 1 : 0;
       hdriMat.uniforms.uFlipY.value = s.hdriFlipY ? 1 : 0;
+      hdriMat.uniforms.uGroundExposure.value = Math.max(0.2, Math.min(2.5, s.earthGroundExposure));
+      hdriMat.uniforms.uEarthSkyBlend.value = Math.max(0.1, Math.min(1.0, s.earthSkyBlend));
 
       const nextKey = s.customHdriUrl ? `${s.customHdriUrl}|${s.customHdriIsHdr}` : GAIA_HDRI_ASSET_URL;
-      if (nextKey === loadedHdriKey) return;
-      loadedHdriKey = nextKey;
+      if (nextKey !== loadedHdriKey) {
+        loadedHdriKey = nextKey;
 
-      const applyTex = (tex: THREE.Texture, isHdr: boolean) => {
-        const old = hdriMat.uniforms.uMap.value as THREE.Texture | null;
-        if (old && old !== tex) old.dispose();
-        // Disable mipmaps to prevent the vertical 1px seam at u = 0 / u = 1 wrap.
-        tex.generateMipmaps = false;
-        tex.minFilter = THREE.LinearFilter;
-        tex.magFilter = THREE.LinearFilter;
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.ClampToEdgeWrapping;
-        tex.colorSpace = isHdr ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
-        tex.needsUpdate = true;
+        const applyTex = (tex: THREE.Texture, isHdr: boolean) => {
+          const old = hdriMat.uniforms.uMap.value as THREE.Texture | null;
+          if (old && old !== tex) old.dispose();
+          // Disable mipmaps to prevent the vertical 1px seam at u = 0 / u = 1 wrap.
+          tex.generateMipmaps = false;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.colorSpace = isHdr ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
+          tex.needsUpdate = true;
 
-        const img = tex.image as { width?: number; height?: number } | undefined;
-        const aspect = img?.width && img?.height ? img.width / img.height : 2.0;
-        // Preserve exact 1:1 mapping for 2:1 equirectangular maps; avoid vertical stretching on taller maps (e.g. 16:9).
-        hdriMat.uniforms.uVScale.value =
-          aspect >= 1.9 && aspect <= 2.1 ? 1.0 : Math.min(1.0, aspect / 2.0);
+          const img = tex.image as { width?: number; height?: number } | undefined;
+          const aspect = img?.width && img?.height ? img.width / img.height : 2.0;
+          hdriMat.uniforms.uVScale.value =
+            aspect >= 1.9 && aspect <= 2.1 ? 1.0 : Math.min(1.0, aspect / 2.0);
 
-        hdriMat.uniforms.uMap.value = tex;
-        hdriMat.uniforms.uHasMap.value = 1;
-      };
+          hdriMat.uniforms.uMap.value = tex;
+          hdriMat.uniforms.uHasMap.value = 1;
+        };
 
-      if (s.customHdriUrl && s.customHdriIsHdr) {
-        hdrLoader.load(s.customHdriUrl, (tex) => applyTex(tex, true));
-      } else {
-        texLoader.load(s.customHdriUrl ?? GAIA_HDRI_ASSET_URL, (tex) => applyTex(tex, false));
+        if (s.customHdriUrl && s.customHdriIsHdr) {
+          hdrLoader.load(s.customHdriUrl, (tex) => applyTex(tex, true));
+        } else {
+          texLoader.load(s.customHdriUrl ?? GAIA_HDRI_ASSET_URL, (tex) => applyTex(tex, false));
+        }
+      }
+
+      const nextGroundKey = s.customGroundUrl
+        ? `${s.customGroundUrl}|${s.customGroundIsHdr}`
+        : EARTH_GROUND_HDRI_URL;
+      if (nextGroundKey !== loadedGroundKey) {
+        loadedGroundKey = nextGroundKey;
+
+        const applyGroundTex = (tex: THREE.Texture, isHdr: boolean) => {
+          const old = hdriMat.uniforms.uGroundMap.value as THREE.Texture | null;
+          if (old && old !== tex) old.dispose();
+          tex.generateMipmaps = false;
+          tex.minFilter = THREE.LinearFilter;
+          tex.magFilter = THREE.LinearFilter;
+          tex.wrapS = THREE.RepeatWrapping;
+          tex.wrapT = THREE.ClampToEdgeWrapping;
+          tex.colorSpace = isHdr ? THREE.LinearSRGBColorSpace : THREE.SRGBColorSpace;
+          tex.needsUpdate = true;
+
+          const img = tex.image as { width?: number; height?: number } | undefined;
+          const aspect = img?.width && img?.height ? img.width / img.height : 2.0;
+          hdriMat.uniforms.uGroundVScale.value =
+            aspect >= 1.9 && aspect <= 2.1 ? 1.0 : Math.min(1.0, aspect / 2.0);
+
+          hdriMat.uniforms.uGroundMap.value = tex;
+          hdriMat.uniforms.uHasGround.value = 1;
+        };
+
+        if (s.customGroundUrl && s.customGroundIsHdr) {
+          hdrLoader.load(s.customGroundUrl, (tex) => applyGroundTex(tex, true));
+        } else {
+          texLoader.load(s.customGroundUrl ?? EARTH_GROUND_HDRI_URL, (tex) => applyGroundTex(tex, false));
+        }
       }
     };
     updateHdri();
+
+    // Gamified Fly Mode 3D rigs (craft silhouettes, receding Earth globe, warp streaks, beacon rings).
+    const craftRigs = buildCraftRigs();
+    scene.add(craftRigs.root);
+    const earthGlobe = buildEarthGlobeRig();
+    scene.add(earthGlobe.group);
+    const warpStreaks = buildWarpStreaks(140);
+    scene.add(warpStreaks.lines);
+    const beaconsBundle = buildFlightBeacons();
+    scene.add(beaconsBundle.group);
+    const solarRig = buildSolarSystem3D();
+    scene.add(solarRig.group);
+    const audioEngine = new FlightAudioEngine();
+
+    const initRecord = loadFlightRecord();
+    const exploredBodies = loadExploredBodies();
+    const solarPositions: Record<string, { x: number; y: number; z: number }> = {};
+    const shipPos = new THREE.Vector3();
+    const _navTargetWorld = new THREE.Vector3();
+    const _navDelta = new THREE.Vector3();
+
+    const flightState = {
+      active: false,
+      inSolarSpace: false,
+      altKm: 0.25,
+      distanceKm: 0,
+      speedKms: 0.22,
+      throttle: 0.55,
+      pitchDeg: 10,
+      headingDeg: 180,
+      rollDeg: 0,
+      score: 0,
+      beaconsCollected: 0,
+      atCeiling: false,
+      ceilingWarned: false,
+      bestAltitudeKm: initRecord.bestAltitudeKm,
+      bestScore: initRecord.bestScore,
+      achieved: new Set<string>(),
+      arrivedTargetId: null as string | null,
+      lastTelemetryAt: 0,
+    };
+
+    const keysDown = new Set<string>();
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) {
+        return;
+      }
+      keysDown.add(e.code);
+      if (!propsRef.current.flyMode) return;
+      if (e.code === "KeyV") {
+        const next: VehicleMode = propsRef.current.vehicleMode === "airplane" ? "starship" : "airplane";
+        propsRef.current.onRequestSwitchVehicle?.(next);
+      } else if (e.code === "KeyG") {
+        propsRef.current.onToggleAutopilot?.();
+      } else if (e.code === "KeyF") {
+        propsRef.current.onExitFlyMode?.();
+      } else if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysDown.delete(e.code);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
 
     // True 3D Transparent Sepia Alternate-Calendar Overlay (curves directly around the real 3D sky dome).
     const sepiaOverlayGroup = new THREE.Group();
@@ -911,6 +1141,7 @@ export function SkyMap3DView({
         uPixelRatio: { value: renderer.getPixelRatio() },
         uTime: { value: 0 },
         uMode: { value: SHADER_MODE_INDEX[propsRef.current.settings.starShader] },
+        uGroundFade: { value: 1.0 },
       },
       vertexShader: STAR_VERT,
       fragmentShader: STAR_FRAG,
@@ -1528,81 +1759,563 @@ export function SkyMap3DView({
       }
 
       const st = camStateRef.current;
-      const fovDamp = isSoftwareGl ? 1 : 1 - Math.exp(-12 * dt);
-      st.fov = THREE.MathUtils.lerp(st.fov, st.targetFov, fovDamp);
-      camera.fov = st.fov;
-      camera.updateProjectionMatrix();
+      const flying = Boolean(p.flyMode);
+      const vehicle: VehicleMode = p.vehicleMode ?? "airplane";
 
-      // Exact lock-on vector tracking with twist-free parallel-transport camera.up (eliminates zenith/nadir wobble).
-      const activeTrack = p.trackedObject && !trackingDisengagedRef.current ? p.trackedObject : null;
-      if (activeTrack && activeTrack.ra !== null && activeTrack.dec !== null) {
-        const liveBody = frameBodies.find((b) => b.id === activeTrack.id);
-        const ra = liveBody ? liveBody.ra : activeTrack.ra;
-        const dec = liveBody ? liveBody.dec : activeTrack.dec;
-        raDecToEqVec(ra, dec, 1, _targetDir).applyQuaternion(eqGroup.quaternion).normalize();
+      if (flying && !flightState.active) {
+        flightState.active = true;
+        flightState.inSolarSpace = false;
+        flightState.altKm = 0.25;
+        flightState.distanceKm = 0;
+        flightState.throttle = 0.58;
+        flightState.speedKms = vehicle === "airplane" ? 0.24 : 1.2;
+        flightState.pitchDeg = 10;
+        flightState.headingDeg = st.az;
+        flightState.rollDeg = 0;
+        flightState.score = 0;
+        flightState.beaconsCollected = 0;
+        flightState.atCeiling = false;
+        flightState.ceilingWarned = false;
+        flightState.arrivedTargetId = null;
+        flightState.achieved.clear();
+        beaconsBundle.reset();
+        computeSolarBodyPositions(frameBodies, visualTimeMsRef.current, solarPositions);
+        if (solarPositions.earth) {
+          shipPos.set(solarPositions.earth.x, solarPositions.earth.y, solarPositions.earth.z + 6.2);
+        }
+        audioEngine.start();
+      } else if (!flying && flightState.active) {
+        flightState.active = false;
+        flightState.inSolarSpace = false;
+        audioEngine.stop();
+        craftRigs.root.visible = false;
+        earthGlobe.group.visible = false;
+        warpStreaks.lines.visible = false;
+        beaconsBundle.group.visible = false;
+        solarRig.group.visible = false;
+        updateLayerVisibility();
+        const markerEl = p.navMarkerRef?.current;
+        if (markerEl) markerEl.style.display = "none";
+        st.targetFov = 72;
+      }
 
-        if (trackingSettledRef.current || isSoftwareGl) {
-          _lookDir.copy(_targetDir);
-        } else {
-          const angDiff = _lookDir.angleTo(_targetDir);
-          if (angDiff < 0.0025) {
-            trackingSettledRef.current = true;
-            _lookDir.copy(_targetDir);
-          } else {
-            const ease = 1 - Math.exp(-10 * dt);
-            _lookDir.lerp(_targetDir, ease).normalize();
+      if (flying) {
+        computeSolarBodyPositions(frameBodies, visualTimeMsRef.current, solarPositions);
+        const earthPos = solarPositions.earth ?? { x: 148, y: 0, z: 0 };
+
+        const ctrl = p.flightControlRef?.current;
+        const manualPitch =
+          (keysDown.has("KeyW") || keysDown.has("ArrowUp") || ctrl?.pitchUp ? 1 : 0) -
+          (keysDown.has("KeyS") || keysDown.has("ArrowDown") || ctrl?.pitchDown ? 1 : 0);
+        const manualTurn =
+          (keysDown.has("KeyD") || keysDown.has("ArrowRight") || ctrl?.turnRight ? 1 : 0) -
+          (keysDown.has("KeyA") || keysDown.has("ArrowLeft") || ctrl?.turnLeft ? 1 : 0);
+        const throttleInput =
+          (keysDown.has("KeyE") || ctrl?.throttleUp ? 1 : 0) -
+          (keysDown.has("KeyQ") || ctrl?.throttleDown ? 1 : 0);
+        const boosting =
+          keysDown.has("ShiftLeft") ||
+          keysDown.has("ShiftRight") ||
+          keysDown.has("Space") ||
+          Boolean(ctrl?.boost);
+
+        const activeNav = p.navTarget ?? null;
+        const navSpec = activeNav ? getSolarBodySpec(activeNav.id) : undefined;
+        let autopilot = Boolean(p.navAutopilot && activeNav && vehicle === "starship");
+
+        // Disengage autopilot gently if user deliberately steers manually.
+        if (autopilot && (manualPitch !== 0 || manualTurn !== 0)) {
+          autopilot = false;
+          p.onDisengageAutopilot?.();
+        }
+
+        // Resolve navigation target position in Solar System floating-origin space.
+        let hasNavVec = false;
+        let navDistUnits = 0;
+        let navDistKm: number | null = null;
+        let navArrived = false;
+        let navEtaSec: number | null = null;
+
+        if (activeNav) {
+          if (navSpec && solarPositions[navSpec.id]) {
+            const tp = solarPositions[navSpec.id]!;
+            _navTargetWorld.set(tp.x, tp.y, tp.z);
+            hasNavVec = true;
+          } else if (activeNav.ra !== undefined && activeNav.ra !== null && activeNav.dec !== undefined && activeNav.dec !== null) {
+            raDecToEqVec(activeNav.ra, activeNav.dec, 1200, _navTargetWorld).applyQuaternion(eqGroup.quaternion).add(shipPos);
+            hasNavVec = true;
+          }
+          if (hasNavVec) {
+            _navDelta.subVectors(_navTargetWorld, shipPos);
+            navDistUnits = _navDelta.length();
+            if (navSpec) {
+              const surfaceGap = Math.max(0, navDistUnits - navSpec.visualRadius);
+              navDistKm =
+                navSpec.id === "moon" && !flightState.inSolarSpace
+                  ? 384_400
+                  : navSpec.id === "earth" && !flightState.inSolarSpace
+                    ? flightState.altKm
+                    : surfaceGap * SOLAR_KM_PER_UNIT;
+              navArrived = navDistUnits <= navSpec.arriveRadius * 1.05 && flightState.inSolarSpace;
+            } else {
+              navDistKm = navDistUnits * SOLAR_KM_PER_UNIT;
+            }
           }
         }
 
-        // Parallel-transport previous up vector along minimal rotation so poles never cause roll spin or wobble.
-        _deltaQuat.setFromUnitVectors(_prevLookDir, _lookDir);
-        _cameraUp.applyQuaternion(_deltaQuat).normalize();
-        // Gently keep horizon level when safely away from the zenith/nadir singularity (|y| < 0.85).
-        const polarFactor = Math.abs(_lookDir.y);
-        if (polarFactor < 0.85) {
-          const levelBlend = (1 - Math.exp(-4.5 * dt)) * (1 - polarFactor / 0.85);
-          _cameraUp.lerp(_worldUp, levelBlend).normalize();
+        // If Starship autopilot engages while still in atmosphere, lift straight into Solar System space.
+        if (autopilot && !flightState.inSolarSpace) {
+          flightState.altKm = Math.max(flightState.altKm, KARMAN_ALT_KM + 12);
+          flightState.inSolarSpace = true;
         }
-        // Build exact orthonormal camera basis directly -> zero Euler round-trip wobble.
-        _right.crossVectors(_lookDir, _cameraUp);
-        if (_right.lengthSq() < 1e-6) {
-          _right.set(1, 0, 0);
+
+        // Vehicle-dependent physics & gravity escape logic.
+        let warpFactor = 0;
+        const gravG = computeGravityG(flightState.altKm);
+        let pitchInput = manualPitch;
+        let turnInput = manualTurn;
+
+        if (vehicle === "airplane") {
+          flightState.inSolarSpace = false;
+          flightState.throttle = THREE.MathUtils.clamp(
+            flightState.throttle + throttleInput * 0.65 * dt + (boosting ? 0.45 * dt : 0),
+            0.1,
+            1.0,
+          );
+          flightState.headingDeg = (flightState.headingDeg + turnInput * 56 * dt + 360) % 360;
+          flightState.pitchDeg = THREE.MathUtils.clamp(flightState.pitchDeg + pitchInput * 44 * dt, -78, 86);
+          const targetRoll = THREE.MathUtils.clamp(-turnInput * 28, -32, 32);
+          flightState.rollDeg = THREE.MathUtils.lerp(flightState.rollDeg, targetRoll, 1 - Math.exp(-8 * dt));
+
+          const maxSpd = boosting ? 1.05 : 0.62;
+          const targetSpd = Math.max(0.08, flightState.throttle * maxSpd);
+          flightState.speedKms = THREE.MathUtils.lerp(flightState.speedKms, targetSpd, 1 - Math.exp(-3.5 * dt));
+
+          const sinPitch = Math.sin(flightState.pitchDeg * DEG_TO_RAD);
+          const liftFactor = THREE.MathUtils.clamp(1 - Math.max(0, flightState.altKm - 12) / (AIRPLANE_CEILING_KM - 12), 0, 1);
+          const climbRate = flightState.speedKms * sinPitch * (0.4 + 0.9 * liftFactor);
+          flightState.altKm = Math.max(0.08, flightState.altKm + climbRate * dt * 12);
+
+          if (flightState.altKm >= AIRPLANE_CEILING_KM - 0.15) {
+            flightState.altKm = Math.min(AIRPLANE_CEILING_KM, flightState.altKm);
+            flightState.atCeiling = true;
+            if (flightState.pitchDeg > -4) {
+              flightState.pitchDeg = Math.max(-6, flightState.pitchDeg - 26 * dt);
+            }
+            if (!flightState.ceilingWarned) {
+              flightState.ceilingWarned = true;
+              audioEngine.playChime("ceiling");
+            }
+          } else {
+            flightState.atCeiling = false;
+            if (flightState.altKm < AIRPLANE_CEILING_KM - 2.5) flightState.ceilingWarned = false;
+          }
+          shipPos.set(earthPos.x, earthPos.y, earthPos.z + 6.2);
+          warpFactor = boosting ? 0.25 : 0;
+          st.targetFov = boosting ? 82 : 74;
         } else {
-          _right.normalize();
+          flightState.atCeiling = false;
+          flightState.ceilingWarned = false;
+          flightState.throttle = THREE.MathUtils.clamp(
+            flightState.throttle + throttleInput * 0.65 * dt + (boosting ? 0.45 * dt : 0),
+            0.08,
+            1.0,
+          );
+
+          // Autopilot smoothly steers heading & pitch directly onto navTarget (twist-free).
+          if (autopilot && hasNavVec && navDistUnits > 0.01) {
+            _targetDir.copy(_navDelta).normalize();
+            const desiredAA = vecToAltAz(_targetDir);
+            let dAz = (desiredAA.az - flightState.headingDeg + 540) % 360 - 180;
+            const dAlt = desiredAA.alt - flightState.pitchDeg;
+            const steerEase = 1 - Math.exp(-4.5 * dt);
+            flightState.headingDeg = (flightState.headingDeg + dAz * steerEase + 360) % 360;
+            flightState.pitchDeg = THREE.MathUtils.clamp(flightState.pitchDeg + dAlt * steerEase, -84, 84);
+            flightState.rollDeg = THREE.MathUtils.lerp(
+              flightState.rollDeg,
+              THREE.MathUtils.clamp(-dAz * 0.55, -26, 26),
+              1 - Math.exp(-6 * dt),
+            );
+          } else {
+            flightState.headingDeg = (flightState.headingDeg + turnInput * 60 * dt + 360) % 360;
+            flightState.pitchDeg = THREE.MathUtils.clamp(flightState.pitchDeg + pitchInput * 48 * dt, -82, 84);
+            const targetRoll = THREE.MathUtils.clamp(-turnInput * 28, -32, 32);
+            flightState.rollDeg = THREE.MathUtils.lerp(flightState.rollDeg, targetRoll, 1 - Math.exp(-8 * dt));
+          }
+
+          if (!flightState.inSolarSpace) {
+            // Atmospheric climb phase until Kármán line (100 km).
+            const sinPitch = Math.sin(flightState.pitchDeg * DEG_TO_RAD);
+            const targetSpd = flightState.throttle * 26 * (boosting ? 3.2 : 1.0);
+            flightState.speedKms = THREE.MathUtils.lerp(flightState.speedKms, targetSpd, 1 - Math.exp(-3.2 * dt));
+            const verticalDelta = flightState.speedKms * (Math.abs(sinPitch) < 0.08 ? 0.2 : sinPitch) * dt;
+            flightState.altKm = Math.max(0.08, flightState.altKm + verticalDelta);
+            warpFactor = boosting ? 0.55 : 0.12;
+            st.targetFov = THREE.MathUtils.clamp(74 + warpFactor * 16, 72, 92);
+
+            if (flightState.altKm >= KARMAN_ALT_KM) {
+              flightState.inSolarSpace = true;
+              shipPos.set(earthPos.x, earthPos.y + 4.5, earthPos.z + 11.5);
+            }
+          } else {
+            // Explorable 3D Solar System space! Forward thrust moves shipPos physically along lookDir.
+            altAzToWorldVec(flightState.pitchDeg, flightState.headingDeg, 1, _lookDir).normalize();
+
+            let speedUnits = 0;
+            if (autopilot && hasNavVec) {
+              if (navArrived) {
+                speedUnits = 0;
+                if (flightState.arrivedTargetId !== activeNav!.id) {
+                  flightState.arrivedTargetId = activeNav!.id;
+                  audioEngine.playChime("milestone");
+                  p.onFlightMilestone?.(`Arrived in orbit around ${activeNav!.name}!`, 0);
+                }
+              } else {
+                const gap = navSpec ? Math.max(0, navDistUnits - navSpec.arriveRadius) : navDistUnits;
+                // Smooth cruise & exponential braking on approach so you settle cleanly into orbit.
+                speedUnits = THREE.MathUtils.clamp(gap * 0.65, 3.0, boosting ? 260 : 125);
+              }
+            } else {
+              speedUnits = flightState.throttle * (boosting ? 185 : 58);
+              if (flightState.arrivedTargetId && navDistUnits > (navSpec?.arriveRadius ?? 12) * 1.4) {
+                flightState.arrivedTargetId = null;
+              }
+            }
+
+            shipPos.addScaledVector(_lookDir, speedUnits * dt);
+
+            // Prevent clipping inside any planet or the Sun.
+            for (const spec of SOLAR_SYSTEM_BODIES) {
+              const bp = solarPositions[spec.id];
+              if (!bp) continue;
+              const dx = shipPos.x - bp.x;
+              const dy = shipPos.y - bp.y;
+              const dz = shipPos.z - bp.z;
+              const dist = Math.hypot(dx, dy, dz);
+              const minSafe = spec.visualRadius * 1.38;
+              if (dist < minSafe && dist > 1e-4) {
+                const push = minSafe / dist;
+                shipPos.set(bp.x + dx * push, bp.y + dy * push, bp.z + dz * push);
+              }
+            }
+
+            flightState.speedKms = speedUnits * SOLAR_KM_PER_UNIT;
+            const earthDistUnits = Math.hypot(
+              shipPos.x - earthPos.x,
+              shipPos.y - earthPos.y,
+              shipPos.z - earthPos.z,
+            );
+            flightState.altKm = Math.max(KARMAN_ALT_KM + 1, Math.max(0, earthDistUnits - 4.5) * SOLAR_KM_PER_UNIT);
+
+            if (hasNavVec && speedUnits > 0.5 && navDistUnits > 0) {
+              const gap = navSpec ? Math.max(0, navDistUnits - navSpec.arriveRadius) : navDistUnits;
+              navEtaSec = gap / speedUnits;
+            }
+
+            warpFactor = THREE.MathUtils.clamp((speedUnits / 130) + (boosting ? 0.35 : 0), 0, 1);
+            st.targetFov = THREE.MathUtils.clamp(74 + warpFactor * 26, 72, 102);
+          }
         }
-        _trueUp.crossVectors(_right, _lookDir).normalize();
-        _cameraUp.copy(_trueUp);
-        _prevLookDir.copy(_lookDir);
 
-        _lookMat.makeBasis(_right, _trueUp, _v4.copy(_lookDir).negate());
-        camera.quaternion.setFromRotationMatrix(_lookMat);
-
-        const aa = vecToAltAz(_lookDir);
-        st.alt = aa.alt;
-        st.az = aa.az;
-        st.targetAlt = st.alt;
+        // Sync camera pose with craft heading, pitch, and gentle roll bank.
+        st.az = flightState.headingDeg;
+        st.alt = flightState.pitchDeg;
         st.targetAz = st.az;
-      } else {
-        let dAz = (st.targetAz - st.az) % 360;
-        if (dAz > 180) dAz -= 360;
-        if (dAz < -180) dAz += 360;
-        const damp = isSoftwareGl || drag.active ? 1 : 1 - Math.exp(-14 * dt);
-        st.az = (st.az + dAz * damp + 360) % 360;
-        st.alt = THREE.MathUtils.lerp(st.alt, st.targetAlt, damp);
+        st.targetAlt = st.alt;
+        const fovDamp = isSoftwareGl ? 1 : 1 - Math.exp(-9 * dt);
+        st.fov = THREE.MathUtils.lerp(st.fov, st.targetFov, fovDamp);
+        camera.fov = st.fov;
+        camera.updateProjectionMatrix();
+
         altAzToWorldVec(st.alt, st.az, 1, _lookDir).normalize();
         _prevLookDir.copy(_lookDir);
-        _cameraUp.copy(_worldUp);
-        _right.crossVectors(_lookDir, _worldUp).normalize();
+        _right.crossVectors(_lookDir, _worldUp);
+        if (_right.lengthSq() < 1e-6) _right.set(1, 0, 0);
+        else _right.normalize();
         _trueUp.crossVectors(_right, _lookDir).normalize();
+        _deltaQuat.setFromAxisAngle(_lookDir, flightState.rollDeg * DEG_TO_RAD);
+        _right.applyQuaternion(_deltaQuat).normalize();
+        _trueUp.applyQuaternion(_deltaQuat).normalize();
         _lookMat.makeBasis(_right, _trueUp, _v4.copy(_lookDir).negate());
         camera.quaternion.setFromRotationMatrix(_lookMat);
+
+        // Toggle between near-Earth HDR/globe & full floating-origin Solar System space!
+        solarRig.group.visible = flightState.inSolarSpace;
+        if (flightState.inSolarSpace) {
+          solarRig.updateBodies(solarPositions, shipPos, dt);
+          earthGlobe.group.visible = false;
+          planetsGroup.visible = false;
+          trailsGroup.visible = false;
+          horizonGroup.visible = false;
+          indicatorsGroup.visible = false;
+        } else {
+          earthGlobe.update(flightState.altKm, dt);
+          planetsGroup.visible = p.layers.planets;
+          trailsGroup.visible = p.layers.retrogradeTrails;
+          horizonGroup.visible = p.layers.horizon;
+          indicatorsGroup.visible = p.layers.indicators;
+        }
+
+        // Update 3D craft rig anchored to camera.
+        craftRigs.root.visible = true;
+        craftRigs.root.quaternion.copy(camera.quaternion);
+        craftRigs.airplane.visible = vehicle === "airplane";
+        craftRigs.starship.visible = vehicle === "starship";
+        const glowAlpha = 0.35 + flightState.throttle * 0.45 + warpFactor * 0.2;
+        for (const tm of craftRigs.thrusterMaterials) {
+          tm.opacity = Math.min(1, glowAlpha);
+        }
+
+        warpStreaks.update(warpFactor, dt, camera.quaternion);
+
+        // Check Solar System discovery rewards & nearest world.
+        let nearestBodyName: string | null = null;
+        let nearestBodyDistKm: number | null = null;
+        if (flightState.inSolarSpace) {
+          let bestGap = Infinity;
+          for (const spec of SOLAR_SYSTEM_BODIES) {
+            const bp = solarPositions[spec.id];
+            if (!bp) continue;
+            const d = Math.hypot(shipPos.x - bp.x, shipPos.y - bp.y, shipPos.z - bp.z);
+            const gap = Math.max(0, d - spec.visualRadius);
+            if (gap < bestGap) {
+              bestGap = gap;
+              nearestBodyName = spec.name;
+              nearestBodyDistKm = gap * SOLAR_KM_PER_UNIT;
+            }
+            if (d <= spec.arriveRadius * 1.18 && !exploredBodies.has(spec.id)) {
+              exploredBodies.add(spec.id);
+              saveExploredBodies(exploredBodies);
+              flightState.score += spec.points;
+              audioEngine.playChime("milestone");
+              p.onFlightMilestone?.(
+                `Discovered ${spec.name}! +${spec.points} pts (${exploredBodies.size}/${SOLAR_SYSTEM_BODIES.length})`,
+                spec.points,
+              );
+            }
+          }
+        }
+
+        // 60fps direct-DOM Flight Navigation Waypoint Reticle (screen-space & off-screen clamped!).
+        const markerEl = p.navMarkerRef?.current;
+        if (markerEl) {
+          if (activeNav && hasNavVec) {
+            _v4.copy(_navTargetWorld).sub(shipPos);
+            const w = mount.clientWidth || 960;
+            const h = mount.clientHeight || 600;
+            _proj.copy(_v4).project(camera);
+            let nx = _proj.x;
+            let ny = _proj.y;
+            if (_proj.z > 1) {
+              nx = -nx;
+              ny = -ny;
+            }
+            const len = Math.hypot(nx, ny);
+            if (_proj.z > 1 || Math.abs(nx) > 0.9 || Math.abs(ny) > 0.9) {
+              const s = len > 1e-4 ? 0.88 / len : 0.88;
+              nx *= s;
+              ny *= s;
+            }
+            const sx = Math.max(46, Math.min(w - 92, (nx * 0.5 + 0.5) * w));
+            const sy = Math.max(106, Math.min(h - 90, (-ny * 0.5 + 0.5) * h));
+            markerEl.style.display = "flex";
+            markerEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+            const nameNode = markerEl.querySelector("[data-nav-name]");
+            const distNode = markerEl.querySelector("[data-nav-dist]");
+            if (nameNode) nameNode.textContent = activeNav.name;
+            if (distNode) {
+              distNode.textContent = navArrived
+                ? "IN ORBIT"
+                : navDistKm !== null
+                  ? formatNavDistanceKm(navDistKm)
+                  : "—";
+            }
+          } else {
+            markerEl.style.display = "none";
+          }
+        }
+
+        // Beacon ring captures near Earth atmosphere.
+        beaconsBundle.group.visible = !flightState.inSolarSpace;
+        if (beaconsBundle.group.visible) {
+          for (const b of beaconsBundle.beacons) {
+            if (b.collected) continue;
+            b.mesh.rotation.z += dt * 1.4;
+            const dAz = (b.azDeg - st.az + 540) % 360 - 180;
+            const dAlt = b.altDeg - st.alt;
+            if (Math.hypot(dAz, dAlt) < 7.5 && flightState.altKm > 1.5) {
+              b.collected = true;
+              b.mesh.visible = false;
+              flightState.beaconsCollected += 1;
+              flightState.score += 250;
+              audioEngine.playChime("beacon");
+              p.onFlightMilestone?.(`Sky Beacon Captured! +250 pts (${flightState.beaconsCollected}/8)`, 250);
+            }
+          }
+        }
+
+        // Altitude milestones & persistent record.
+        for (const m of FLIGHT_MILESTONES) {
+          if (flightState.altKm >= m.altitudeKm && !flightState.achieved.has(m.id)) {
+            flightState.achieved.add(m.id);
+            flightState.score += m.points;
+            audioEngine.playChime("milestone");
+            const msg = m.vehicleHint ? `${m.label} — ${m.vehicleHint}` : `${m.label} (+${m.points} pts)`;
+            p.onFlightMilestone?.(msg, m.points);
+          }
+        }
+        if (flightState.altKm > flightState.bestAltitudeKm || flightState.score > flightState.bestScore) {
+          flightState.bestAltitudeKm = Math.max(flightState.bestAltitudeKm, flightState.altKm);
+          flightState.bestScore = Math.max(flightState.bestScore, flightState.score);
+          saveFlightRecord({
+            bestAltitudeKm: flightState.bestAltitudeKm,
+            bestScore: flightState.bestScore,
+          });
+        }
+
+        audioEngine.update(p.settings.flightAudioEnabled, vehicle, flightState.throttle, warpFactor);
+        flightState.distanceKm += flightState.speedKms * dt;
+
+        let nearestBeaconDistKm: number | null = null;
+        if (beaconsBundle.group.visible) {
+          let bestAng = Infinity;
+          for (const b of beaconsBundle.beacons) {
+            if (b.collected) continue;
+            const dAz = (b.azDeg - st.az + 540) % 360 - 180;
+            const dAlt = b.altDeg - st.alt;
+            const ang = Math.hypot(dAz, dAlt);
+            if (ang < bestAng) bestAng = ang;
+          }
+          if (bestAng < Infinity) nearestBeaconDistKm = Math.round(bestAng * 2) / 10;
+        }
+
+        if (now - flightState.lastTelemetryAt > 95) {
+          flightState.lastTelemetryAt = now;
+          p.onFlightTelemetry?.({
+            active: true,
+            vehicle,
+            altitudeKm: flightState.altKm,
+            speedKms: flightState.speedKms,
+            throttle: flightState.throttle,
+            pitchDeg: flightState.pitchDeg,
+            headingDeg: flightState.headingDeg,
+            rollDeg: flightState.rollDeg,
+            gravityG: gravG,
+            zoneName: flightState.inSolarSpace
+              ? nearestBodyName && nearestBodyDistKm !== null && nearestBodyDistKm < 25_000_000
+                ? `${nearestBodyName} Vicinity`
+                : "Solar System"
+              : getFlightZone(flightState.altKm),
+            escapedGravity: flightState.altKm >= KARMAN_ALT_KM,
+            atCeiling: flightState.atCeiling,
+            score: flightState.score,
+            bestAltitudeKm: flightState.bestAltitudeKm,
+            bestScore: flightState.bestScore,
+            beaconsCollected: flightState.beaconsCollected,
+            totalBeacons: beaconsBundle.beacons.length,
+            nearestBeaconDistKm,
+            distanceTravelledKm: flightState.distanceKm,
+            warpFactor,
+            navTargetId: activeNav?.id ?? null,
+            navTargetName: activeNav?.name ?? null,
+            navDistanceKm: navDistKm,
+            navEtaSec,
+            navAutopilot: autopilot,
+            navArrived,
+            exploredCount: exploredBodies.size,
+            totalBodies: SOLAR_SYSTEM_BODIES.length,
+            exploredIds: Array.from(exploredBodies),
+            nearestBodyName,
+            nearestBodyDistKm,
+          });
+        }
+      } else {
+        const fovDamp = isSoftwareGl ? 1 : 1 - Math.exp(-12 * dt);
+        st.fov = THREE.MathUtils.lerp(st.fov, st.targetFov, fovDamp);
+        camera.fov = st.fov;
+        camera.updateProjectionMatrix();
+
+        // Exact lock-on vector tracking with twist-free parallel-transport camera.up (eliminates zenith/nadir wobble).
+        const activeTrack = p.trackedObject && !trackingDisengagedRef.current ? p.trackedObject : null;
+        if (activeTrack && activeTrack.ra !== null && activeTrack.dec !== null) {
+          const liveBody = frameBodies.find((b) => b.id === activeTrack.id);
+          const ra = liveBody ? liveBody.ra : activeTrack.ra;
+          const dec = liveBody ? liveBody.dec : activeTrack.dec;
+          raDecToEqVec(ra, dec, 1, _targetDir).applyQuaternion(eqGroup.quaternion).normalize();
+
+          if (trackingSettledRef.current || isSoftwareGl) {
+            _lookDir.copy(_targetDir);
+          } else {
+            const angDiff = _lookDir.angleTo(_targetDir);
+            if (angDiff < 0.0025) {
+              trackingSettledRef.current = true;
+              _lookDir.copy(_targetDir);
+            } else {
+              const ease = 1 - Math.exp(-10 * dt);
+              _lookDir.lerp(_targetDir, ease).normalize();
+            }
+          }
+
+          _deltaQuat.setFromUnitVectors(_prevLookDir, _lookDir);
+          _cameraUp.applyQuaternion(_deltaQuat).normalize();
+          const polarFactor = Math.abs(_lookDir.y);
+          if (polarFactor < 0.85) {
+            const levelBlend = (1 - Math.exp(-4.5 * dt)) * (1 - polarFactor / 0.85);
+            _cameraUp.lerp(_worldUp, levelBlend).normalize();
+          }
+          _right.crossVectors(_lookDir, _cameraUp);
+          if (_right.lengthSq() < 1e-6) {
+            _right.set(1, 0, 0);
+          } else {
+            _right.normalize();
+          }
+          _trueUp.crossVectors(_right, _lookDir).normalize();
+          _cameraUp.copy(_trueUp);
+          _prevLookDir.copy(_lookDir);
+
+          _lookMat.makeBasis(_right, _trueUp, _v4.copy(_lookDir).negate());
+          camera.quaternion.setFromRotationMatrix(_lookMat);
+
+          const aa = vecToAltAz(_lookDir);
+          st.alt = aa.alt;
+          st.az = aa.az;
+          st.targetAlt = st.alt;
+          st.targetAz = st.az;
+        } else {
+          let dAz = (st.targetAz - st.az) % 360;
+          if (dAz > 180) dAz -= 360;
+          if (dAz < -180) dAz += 360;
+          const damp = isSoftwareGl || drag.active ? 1 : 1 - Math.exp(-14 * dt);
+          st.az = (st.az + dAz * damp + 360) % 360;
+          st.alt = THREE.MathUtils.lerp(st.alt, st.targetAlt, damp);
+          altAzToWorldVec(st.alt, st.az, 1, _lookDir).normalize();
+          _prevLookDir.copy(_lookDir);
+          _cameraUp.copy(_worldUp);
+          _right.crossVectors(_lookDir, _worldUp).normalize();
+          _trueUp.crossVectors(_right, _lookDir).normalize();
+          _lookMat.makeBasis(_right, _trueUp, _v4.copy(_lookDir).negate());
+          camera.quaternion.setFromRotationMatrix(_lookMat);
+        }
       }
 
-      // Sync exact per-pixel HDRI ray uniforms (world -> equatorial orthogonal basis, zero GC).
+      // Fade Earth surface HDR cleanly as you climb past the atmosphere into orbit.
+      const groundPresence = p.settings.earthGroundEnabled
+        ? flying
+          ? 1 - THREE.MathUtils.smoothstep(flightState.altKm, 4, 48)
+          : 1
+        : 0;
+      hdriMat.uniforms.uGroundPresence.value = groundPresence;
+      starMat.uniforms.uGroundFade.value = hdriMat.uniforms.uHasGround.value > 0.5 ? groundPresence : 0;
+      const groundLoaded = hdriMat.uniforms.uHasGround.value > 0.5;
+      flatGroundMesh.visible = !(p.settings.earthGroundEnabled && groundLoaded && groundPresence > 0.25);
+
+      // Sync exact per-pixel dual-HDR ray uniforms (world -> equatorial + local horizontal, zero GC).
       if (hdriMesh.visible) {
         _hdriQuat.copy(eqGroup.quaternion).invert().multiply(camera.quaternion);
         _mat.makeRotationFromQuaternion(_hdriQuat);
         hdriMat.uniforms.uViewToEq.value.setFromMatrix4(_mat);
+        _mat.makeRotationFromQuaternion(camera.quaternion);
+        hdriMat.uniforms.uViewToWorld.value.setFromMatrix4(_mat);
         hdriMat.uniforms.uInvProj.value.copy(camera.projectionMatrixInverse);
       }
 
@@ -1620,6 +2333,18 @@ export function SkyMap3DView({
         if (entry.isEquatorial) _v4.applyQuaternion(eqGroup.quaternion);
         _proj.copy(_v4).project(camera);
         if (_proj.z > 1 || _proj.x < -1.08 || _proj.x > 1.08 || _proj.y < -1.08 || _proj.y > 1.08) {
+          el.style.transform = "translate3d(-9999px,-9999px,0)";
+          continue;
+        }
+        if (
+          flying &&
+          flightState.inSolarSpace &&
+          (entry.kind === "planet" ||
+            entry.kind === "retro" ||
+            entry.kind === "indicator" ||
+            entry.kind === "azimuth" ||
+            entry.kind === "angle")
+        ) {
           el.style.transform = "translate3d(-9999px,-9999px,0)";
           continue;
         }
@@ -1651,6 +2376,14 @@ export function SkyMap3DView({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       ro.disconnect();
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      audioEngine.dispose();
+      craftRigs.dispose();
+      earthGlobe.dispose();
+      warpStreaks.dispose();
+      beaconsBundle.dispose();
+      solarRig.dispose();
       renderer.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer.domElement.removeEventListener("pointermove", onPointerMove);
       renderer.domElement.removeEventListener("pointerup", onPointerUp);
@@ -1671,6 +2404,8 @@ export function SkyMap3DView({
       hdriMat.dispose();
       const map = hdriMat.uniforms.uMap.value as THREE.Texture | null;
       if (map) map.dispose();
+      const gMap = hdriMat.uniforms.uGroundMap.value as THREE.Texture | null;
+      if (gMap) gMap.dispose();
       sepiaBandGeo.dispose();
       sepiaBandMat.dispose();
       if (sepiaBandTex) sepiaBandTex.dispose();

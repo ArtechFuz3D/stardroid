@@ -12,13 +12,19 @@ import {
   Crosshair,
   Eye,
   Grid,
+  Home,
   Image as ImageIcon,
   Layers,
   MapPin,
+  Menu,
   Minus,
   Orbit,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pause,
+  Plane,
   Play,
+  Rocket,
   RotateCcw,
   ScrollText,
   Search,
@@ -39,6 +45,9 @@ import {
   type AppTab,
   type CalendarSystem,
   type CatalogObject,
+  type FlightControlInput,
+  type FlightNavTarget,
+  type FlightTelemetry,
   type LayerVisibility,
   type ObserverLocation,
   type SelectedObject,
@@ -47,6 +56,7 @@ import {
   type SkyDso,
   type SkySettings,
   type SkyStar,
+  type VehicleMode,
   type ViewDimension,
 } from "./types";
 import {
@@ -63,10 +73,13 @@ import {
 import { speakAlert } from "./lib/tts";
 import { SkyMapView } from "./components/SkyMapView";
 import { SkyMap3DView } from "./components/SkyMap3DView";
+import { FlightHud } from "./components/FlightHud";
 import { SettingsDrawer } from "./components/SettingsDrawer";
 import { CloudForecastView } from "./components/CloudForecastView";
 import { CatalogView } from "./components/CatalogView";
 import { ObjectInfoModal } from "./components/ObjectInfoModal";
+import { LandingPage, type TourLaunchOptions } from "./components/LandingPage";
+import { AstrolabeTransition } from "./components/AstrolabeTransition";
 
 const SETTINGS_STORAGE_KEY = "skymap_astro_settings_v1";
 
@@ -96,13 +109,74 @@ function loadInitialSettings(): SkySettings {
       customHdriUrl: null,
       customHdriName: null,
       customHdriIsHdr: false,
+      customGroundUrl: null,
+      customGroundName: null,
+      customGroundIsHdr: false,
     };
   } catch {
     return DEFAULT_SKY_SETTINGS;
   }
 }
 
+const INITIAL_FLIGHT_TELEMETRY: FlightTelemetry = {
+  active: false,
+  vehicle: "airplane",
+  altitudeKm: 0.25,
+  speedKms: 0.22,
+  throttle: 0.55,
+  pitchDeg: 10,
+  headingDeg: 180,
+  rollDeg: 0,
+  gravityG: 1,
+  zoneName: "Troposphere",
+  escapedGravity: false,
+  atCeiling: false,
+  score: 0,
+  bestAltitudeKm: 0,
+  bestScore: 0,
+  beaconsCollected: 0,
+  totalBeacons: 8,
+  nearestBeaconDistKm: null,
+  distanceTravelledKm: 0,
+  warpFactor: 0,
+  navTargetId: null,
+  navTargetName: null,
+  navDistanceKm: null,
+  navEtaSec: null,
+  navAutopilot: false,
+  navArrived: false,
+  exploredCount: 1,
+  totalBodies: 11,
+  exploredIds: ["earth"],
+  nearestBodyName: "Earth",
+  nearestBodyDistKm: 0.25,
+};
+
+const EMPTY_FLIGHT_CONTROLS: FlightControlInput = {
+  pitchUp: false,
+  pitchDown: false,
+  turnLeft: false,
+  turnRight: false,
+  throttleUp: false,
+  throttleDown: false,
+  boost: false,
+};
+
+type ViewStage = "landing" | "to-app" | "app" | "to-landing";
+
+function getInitialStage(): ViewStage {
+  if (typeof window !== "undefined") {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("autostart") === "1") return "app";
+  }
+  return "landing";
+}
+
 export default function App() {
+  const [stage, setStage] = useState<ViewStage>(getInitialStage);
+  const [sidebarExpanded, setSidebarExpanded] = useState(true);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const transitionTimerRef = useRef<number | null>(null);
   const [tab, setTab] = useState<AppTab>("sky");
   const [viewMode, setViewMode] = useState<ViewDimension>("3d");
   const [stars, setStars] = useState<SkyStar[]>([]);
@@ -131,6 +205,13 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [alerts, setAlerts] = useState<SkyAlert[]>([]);
   const [telemetry, setTelemetry] = useState({ alt: 35, az: 180, fov: 85 });
+  const [flyMode, setFlyMode] = useState(false);
+  const [vehicleMode, setVehicleMode] = useState<VehicleMode>("airplane");
+  const [flightTelemetry, setFlightTelemetry] = useState<FlightTelemetry>(INITIAL_FLIGHT_TELEMETRY);
+  const [navTarget, setNavTarget] = useState<FlightNavTarget | null>(null);
+  const [navAutopilot, setNavAutopilot] = useState(false);
+  const navMarkerRef = useRef<HTMLDivElement | null>(null);
+  const flightControlRef = useRef<FlightControlInput>({ ...EMPTY_FLIGHT_CONTROLS });
 
   const prevPlanetStatusRef = useRef<Record<string, string>>({});
   const prevTrackedAboveRef = useRef<boolean | null>(null);
@@ -138,7 +219,15 @@ export default function App() {
   // Persist user settings to localStorage.
   useEffect(() => {
     try {
-      const { customHdriUrl: _u, customHdriName: _n, customHdriIsHdr: _h, ...serializable } = settings;
+      const {
+        customHdriUrl: _u,
+        customHdriName: _n,
+        customHdriIsHdr: _h,
+        customGroundUrl: _gu,
+        customGroundName: _gn,
+        customGroundIsHdr: _gh,
+        ...serializable
+      } = settings;
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(serializable));
     } catch {
       // Ignore storage quota errors.
@@ -405,6 +494,165 @@ export default function App() {
     });
   }, []);
 
+  const handleToggleFlyMode = useCallback(() => {
+    setTab("sky");
+    setViewMode("3d");
+    setFlyMode((prev) => {
+      const next = !prev;
+      if (next) {
+        // Duplicate active Object Tracking directly into Flight Navigation if user was tracking something!
+        if (trackedObject) {
+          setNavTarget({
+            id: trackedObject.id,
+            name: trackedObject.name,
+            kind:
+              trackedObject.type === "moon"
+                ? "moon"
+                : trackedObject.type === "planet"
+                  ? "planet"
+                  : trackedObject.type === "dwarf_planet"
+                    ? "dwarf_planet"
+                    : trackedObject.type === "star"
+                      ? "star"
+                      : "deep_sky",
+            ra: trackedObject.ra,
+            dec: trackedObject.dec,
+          });
+          setTrackedObject(null);
+        }
+      } else {
+        flightControlRef.current = { ...EMPTY_FLIGHT_CONTROLS };
+        setNavAutopilot(false);
+        setFlightTelemetry((ft) => ({ ...ft, active: false }));
+      }
+      return next;
+    });
+  }, [trackedObject]);
+
+  const handleExitFlyMode = useCallback(() => {
+    flightControlRef.current = { ...EMPTY_FLIGHT_CONTROLS };
+    setFlyMode(false);
+    setNavAutopilot(false);
+    setFlightTelemetry((ft) => ({ ...ft, active: false }));
+  }, []);
+
+  const handleChangeVehicle = useCallback(
+    (next: VehicleMode) => {
+      setVehicleMode(next);
+      if (next === "airplane") setNavAutopilot(false);
+      pushAlert(
+        "milestone",
+        next === "starship"
+          ? "Switched to Starship — Solar System & intergalactic travel unlocked."
+          : "Switched to Airplane — atmospheric flight (gravity ceiling at 22 km).",
+        false,
+      );
+    },
+    [pushAlert],
+  );
+
+  const handleSelectNavTarget = useCallback((target: FlightNavTarget | null) => {
+    setNavTarget(target);
+    if (!target) setNavAutopilot(false);
+  }, []);
+
+  const handleToggleAutopilot = useCallback(() => {
+    setNavAutopilot((prev) => {
+      const next = !prev;
+      if (next) setVehicleMode("starship");
+      return next;
+    });
+  }, []);
+
+  const handleDisengageAutopilot = useCallback(() => {
+    setNavAutopilot(false);
+  }, []);
+
+  const handleFlyToObject = useCallback(
+    (obj: SelectedObject) => {
+      setTab("sky");
+      setViewMode("3d");
+      setTrackedObject(null);
+      setVehicleMode("starship");
+      setNavTarget({
+        id: obj.id,
+        name: obj.name,
+        kind:
+          obj.type === "moon"
+            ? "moon"
+            : obj.type === "planet"
+              ? "planet"
+              : obj.type === "dwarf_planet"
+                ? "dwarf_planet"
+                : obj.type === "star"
+                  ? "star"
+                  : "deep_sky",
+        ra: obj.ra,
+        dec: obj.dec,
+      });
+      setNavAutopilot(true);
+      setFlyMode(true);
+      pushAlert("milestone", `Flight Nav locked on ${obj.name} — Autopilot engaged!`, settings.ttsEnabled);
+    },
+    [pushAlert, settings.ttsEnabled],
+  );
+
+  const handleSetFlightControl = useCallback((key: keyof FlightControlInput, pressed: boolean) => {
+    flightControlRef.current[key] = pressed;
+  }, []);
+
+  const handleFlightMilestone = useCallback(
+    (message: string) => {
+      pushAlert("milestone", message, settings.ttsEnabled);
+    },
+    [pushAlert, settings.ttsEnabled],
+  );
+
+  const handleToggleFlightAudio = useCallback(() => {
+    setSettings((prev) => ({ ...prev, flightAudioEnabled: !prev.flightAudioEnabled }));
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (transitionTimerRef.current !== null) {
+        window.clearTimeout(transitionTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleLaunchFromLanding = useCallback((opts?: TourLaunchOptions) => {
+    if (opts?.location) setLocation(opts.location);
+    if (opts?.tab) setTab(opts.tab);
+    if (opts?.viewMode) setViewMode(opts.viewMode);
+    if (opts?.sepiaOverlay !== undefined) {
+      setSettings((prev) => ({ ...prev, sepiaOverlay: opts.sepiaOverlay ?? false }));
+    }
+    if (opts?.flyMode) {
+      setTab("sky");
+      setViewMode("3d");
+      setVehicleMode("starship");
+      setFlyMode(true);
+    }
+    setStage("to-app");
+    if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      setStage("app");
+      transitionTimerRef.current = null;
+    }, 520);
+  }, []);
+
+  const handleReturnToLanding = useCallback(() => {
+    setMobileNavOpen(false);
+    setFlyMode(false);
+    setNavAutopilot(false);
+    setStage("to-landing");
+    if (transitionTimerRef.current !== null) window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      setStage("landing");
+      transitionTimerRef.current = null;
+    }, 460);
+  }, []);
+
   const jumpFromSearch = (obj: SelectedObject) => {
     setSearchOpen(false);
     setSearchQuery("");
@@ -459,9 +707,32 @@ export default function App() {
     { id: "mayan", label: "Mayan" },
   ];
 
+  if (stage === "landing" || stage === "to-app") {
+    return (
+      <div
+        className={`relative min-h-screen bg-[#faf7f2] ${nightVision ? "night-vision" : ""}`}
+        style={
+          {
+            "--app-font-family": activeFontCss,
+            "--app-font-scale": String(settings.fontScale),
+            fontFamily: "var(--app-font-family)",
+          } as React.CSSProperties
+        }
+      >
+        <LandingPage
+          onLaunch={handleLaunchFromLanding}
+          leaving={stage === "to-app"}
+        />
+        {stage === "to-app" && <AstrolabeTransition mode="to-app" />}
+      </div>
+    );
+  }
+
   return (
     <div
-      className={`flex h-screen flex-col overflow-hidden bg-gray-950 text-slate-100 ${nightVision ? "night-vision" : ""}`}
+      className={`flex h-screen flex-col overflow-hidden bg-[#120f0c] text-[#f6f1e9] md:flex-row ${
+        stage === "to-landing" ? "anim-landing-out" : "anim-workspace-reveal"
+      } ${nightVision ? "night-vision" : ""}`}
       style={
         {
           "--app-font-family": activeFontCss,
@@ -470,90 +741,307 @@ export default function App() {
         } as React.CSSProperties
       }
     >
-      {/* Header navigation */}
-      <header className="z-30 flex shrink-0 items-center justify-between gap-2 border-b border-slate-800/90 bg-slate-950 px-3 py-2 sm:px-4">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/20 text-sky-400 ring-1 ring-sky-500/40">
-            <Compass className="h-4.5 w-4.5" />
+      {stage === "to-landing" && <AstrolabeTransition mode="to-landing" />}
+
+      {/* Mobile compact top bar (< 10% viewport height) */}
+      <div className="z-30 flex shrink-0 items-center justify-between border-b border-[#372f27] bg-[#16120e] px-3 py-2.5 md:hidden">
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#372f27] bg-[#1f1a15] text-[#f6f1e9] hover:border-amber-500/60"
+          aria-label="Open navigation menu"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+        <button
+          type="button"
+          onClick={handleReturnToLanding}
+          className="font-display text-xl font-semibold tracking-tight text-[#faf7f2]"
+        >
+          Sky Map
+        </button>
+        <button
+          type="button"
+          onClick={() => setSettingsOpen(true)}
+          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#372f27] bg-[#1f1a15] text-[#e6dfd3] hover:border-amber-500/60"
+          aria-label="Open Settings"
+        >
+          <Settings className="h-4 w-4" />
+        </button>
+      </div>
+
+      {/* Mobile slide-over navigation drawer */}
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/60"
+            onClick={() => setMobileNavOpen(false)}
+            aria-hidden="true"
+          />
+          <aside className="relative z-10 flex w-64 flex-col justify-between border-r border-[#372f27] bg-[#16120e] p-4 shadow-2xl">
+            <div className="flex flex-col gap-5">
+              <div className="flex items-center justify-between">
+                <button
+                  type="button"
+                  onClick={handleReturnToLanding}
+                  className="font-display text-2xl font-semibold tracking-tight text-[#faf7f2]"
+                >
+                  Sky Map
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMobileNavOpen(false)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-[#b8ac9b] hover:bg-[#26201a] hover:text-white"
+                  aria-label="Close navigation menu"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <nav className="flex flex-col gap-1">
+                {navItems.map(({ id, label, icon: Icon }) => {
+                  const active = tab === id;
+                  return (
+                    <button
+                      key={id}
+                      onClick={() => {
+                        setTab(id);
+                        setMobileNavOpen(false);
+                      }}
+                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                        active
+                          ? "bg-amber-500 text-[#120f0c]"
+                          : "text-[#d5cab9] hover:bg-[#26201a] hover:text-white"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  );
+                })}
+                <button
+                  onClick={() => {
+                    handleToggleFlyMode();
+                    setMobileNavOpen(false);
+                  }}
+                  className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                    flyMode
+                      ? "bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50"
+                      : "text-[#d5cab9] hover:bg-[#26201a] hover:text-white"
+                  }`}
+                >
+                  <Rocket className="h-4 w-4 shrink-0" />
+                  <span>{flyMode ? "Exit Flight" : "Solar Flight"}</span>
+                </button>
+              </nav>
+            </div>
+            <div className="flex flex-col gap-2 border-t border-[#2b241d] pt-4">
+              <label className="flex items-center gap-2 rounded-lg border border-[#372f27] bg-[#1f1a15] px-2.5 py-2 text-xs text-[#e6dfd3]">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <select
+                  value={location.name}
+                  onChange={(e) => {
+                    const found = PRESET_LOCATIONS.find((p) => p.name === e.target.value);
+                    if (found) setLocation(found);
+                  }}
+                  className="w-full bg-transparent text-xs text-[#f6f1e9] focus:outline-none"
+                  aria-label="Observer location"
+                >
+                  {PRESET_LOCATIONS.map((p) => (
+                    <option key={p.name} value={p.name} className="bg-[#1b1713]">
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button
+                onClick={handleReturnToLanding}
+                className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-[#b8ac9b] hover:bg-[#26201a] hover:text-[#faf7f2]"
+              >
+                <Home className="h-4 w-4 shrink-0" />
+                <span>Tours Home</span>
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* Desktop Left Sidebar Navigation (swings in cleanly from landing spin transition) */}
+      <aside
+        className={`anim-sidebar-swing-in z-30 hidden shrink-0 flex-col justify-between border-r border-[#372f27] bg-[#16120e] transition-[width] duration-200 md:flex ${
+          sidebarExpanded ? "w-56" : "w-[68px]"
+        }`}
+      >
+        <div className="flex flex-col gap-5 p-3">
+          {/* Brand lockup + collapse toggle */}
+          <div className={`flex items-center ${sidebarExpanded ? "justify-between px-1" : "justify-center"}`}>
+            {sidebarExpanded ? (
+              <button
+                type="button"
+                onClick={handleReturnToLanding}
+                className="font-display whitespace-nowrap text-2xl font-semibold tracking-tight text-[#faf7f2] transition-colors hover:text-amber-300"
+                title="Return to Tours landing page"
+              >
+                Sky Map
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleReturnToLanding}
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/40 transition-colors hover:bg-amber-500/25"
+                title="Sky Map — Return to Tours"
+                aria-label="Return to Tours"
+              >
+                <Compass className="h-4.5 w-4.5" />
+              </button>
+            )}
+            {sidebarExpanded && (
+              <button
+                type="button"
+                onClick={() => setSidebarExpanded(false)}
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-[#9e9181] transition-colors hover:bg-[#26201a] hover:text-[#faf7f2]"
+                title="Collapse sidebar"
+                aria-label="Collapse sidebar"
+              >
+                <PanelLeftClose className="h-4 w-4" />
+              </button>
+            )}
           </div>
-          <span className="hidden text-base font-semibold tracking-tight text-white sm:inline">
-            Sky Map
-          </span>
+
+          {!sidebarExpanded && (
+            <button
+              type="button"
+              onClick={() => setSidebarExpanded(true)}
+              className="mx-auto flex h-8 w-8 items-center justify-center rounded-lg text-[#9e9181] transition-colors hover:bg-[#26201a] hover:text-[#faf7f2]"
+              title="Expand sidebar"
+              aria-label="Expand sidebar"
+            >
+              <PanelLeftOpen className="h-4 w-4" />
+            </button>
+          )}
+
+          {/* Primary Navigation */}
+          <nav className="flex flex-col gap-1" aria-label="Workspace navigation">
+            {navItems.map(({ id, label, icon: Icon }) => {
+              const active = tab === id && !(id === "sky" && flyMode);
+              return (
+                <button
+                  key={id}
+                  onClick={() => {
+                    setTab(id);
+                    if (id !== "sky" && flyMode) setFlyMode(false);
+                  }}
+                  title={label}
+                  className={`flex items-center rounded-lg py-2.5 text-sm font-medium transition-colors ${
+                    sidebarExpanded ? "gap-3 px-3" : "justify-center px-2"
+                  } ${
+                    active
+                      ? "bg-amber-500 text-[#120f0c]"
+                      : "text-[#cfc4b4] hover:bg-[#241e18] hover:text-[#faf7f2]"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  {sidebarExpanded && <span className="whitespace-nowrap">{label}</span>}
+                </button>
+              );
+            })}
+
+            <button
+              onClick={handleToggleFlyMode}
+              title={flyMode ? "Exit Solar Flight" : "Solar Flight"}
+              className={`flex items-center rounded-lg py-2.5 text-sm font-medium transition-colors ${
+                sidebarExpanded ? "gap-3 px-3" : "justify-center px-2"
+              } ${
+                flyMode
+                  ? "bg-amber-500 text-[#120f0c]"
+                  : "text-[#cfc4b4] hover:bg-[#241e18] hover:text-[#faf7f2]"
+              }`}
+            >
+              <Rocket className="h-4 w-4 shrink-0" />
+              {sidebarExpanded && (
+                <span className="whitespace-nowrap">{flyMode ? "Exit Flight" : "Solar Flight"}</span>
+              )}
+            </button>
+          </nav>
+
+          {/* Observer Location Selector */}
+          {sidebarExpanded && (
+            <div className="border-t border-[#2b241d] pt-4">
+              <p className="mb-1.5 px-1 text-[11px] font-medium text-[#9e9181]">Observatory</p>
+              <label className="flex items-center gap-2 rounded-lg border border-[#372f27] bg-[#1f1a15] px-2.5 py-2 text-xs text-[#e6dfd3]">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <select
+                  value={location.name}
+                  onChange={(e) => {
+                    const found = PRESET_LOCATIONS.find((p) => p.name === e.target.value);
+                    if (found) setLocation(found);
+                  }}
+                  className="w-full min-w-0 bg-transparent text-xs text-[#f6f1e9] focus:outline-none"
+                  aria-label="Observer location"
+                >
+                  {!PRESET_LOCATIONS.some((p) => p.name === location.name) && (
+                    <option value={location.name} className="bg-[#1b1713]">
+                      {location.name}
+                    </option>
+                  )}
+                  {PRESET_LOCATIONS.map((p) => (
+                    <option key={p.name} value={p.name} className="bg-[#1b1713]">
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          )}
         </div>
 
-        <nav className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900/90 p-0.5">
-          {navItems.map(({ id, label, icon: Icon }) => {
-            const active = tab === id;
-            return (
-              <button
-                key={id}
-                onClick={() => setTab(id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 sm:text-sm ${
-                  active
-                    ? "bg-sky-500 text-slate-950"
-                    : "text-slate-300 hover:bg-slate-800 hover:text-white"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-                <span>{label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="flex items-center gap-1.5">
-          <label className="hidden items-center gap-1.5 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300 lg:flex">
-            <MapPin className="h-3.5 w-3.5 text-emerald-400" />
-            <select
-              value={location.name}
-              onChange={(e) => {
-                const found = PRESET_LOCATIONS.find((p) => p.name === e.target.value);
-                if (found) setLocation(found);
-              }}
-              className="bg-transparent text-xs text-slate-200 focus:outline-none"
-              aria-label="Observer location"
-            >
-              {!PRESET_LOCATIONS.some((p) => p.name === location.name) && (
-                <option value={location.name} className="bg-slate-900">
-                  {location.name}
-                </option>
-              )}
-              {PRESET_LOCATIONS.map((p) => (
-                <option key={p.name} value={p.name} className="bg-slate-900">
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
+        {/* Utility Actions pinned at bottom of sidebar */}
+        <div className="flex flex-col gap-1 border-t border-[#2b241d] p-3">
           <button
             onClick={() => setNightVision((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ${
+            className={`flex items-center rounded-lg py-2 text-xs font-medium transition-colors ${
+              sidebarExpanded ? "gap-3 px-3" : "justify-center px-2"
+            } ${
               nightVision
-                ? "border-red-500/60 bg-red-950/70 text-red-300"
-                : "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                ? "bg-red-950/75 text-red-300 ring-1 ring-red-500/50"
+                : "text-[#cfc4b4] hover:bg-[#241e18] hover:text-[#faf7f2]"
             }`}
             title="Toggle Night Vision mode"
             aria-label="Toggle Night Vision mode"
           >
-            <Eye className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Night</span>
+            <Eye className="h-4 w-4 shrink-0" />
+            {sidebarExpanded && <span className="whitespace-nowrap">Night Vision</span>}
           </button>
+
           <button
             onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-800 hover:text-white"
+            className={`flex items-center rounded-lg py-2 text-xs font-medium text-[#cfc4b4] transition-colors hover:bg-[#241e18] hover:text-[#faf7f2] ${
+              sidebarExpanded ? "gap-3 px-3" : "justify-center px-2"
+            }`}
             title="Open Settings"
             aria-label="Open Settings"
           >
-            <Settings className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Settings</span>
+            <Settings className="h-4 w-4 shrink-0" />
+            {sidebarExpanded && <span className="whitespace-nowrap">Settings</span>}
+          </button>
+
+          <button
+            onClick={handleReturnToLanding}
+            className={`flex items-center rounded-lg py-2 text-xs font-medium text-[#9e9181] transition-colors hover:bg-[#241e18] hover:text-amber-300 ${
+              sidebarExpanded ? "gap-3 px-3" : "justify-center px-2"
+            }`}
+            title="Back to Tours Landing Page"
+            aria-label="Back to Tours Landing Page"
+          >
+            <Home className="h-4 w-4 shrink-0" />
+            {sidebarExpanded && <span className="whitespace-nowrap">Tours Home</span>}
           </button>
         </div>
-      </header>
+      </aside>
 
       {/* Main viewport */}
       <main className="relative min-h-0 flex-1 overflow-hidden">
         {loading ? (
-          <div className="flex h-full items-center justify-center text-sm text-slate-400">
+          <div className="flex h-full items-center justify-center text-sm text-[#b8ac9b]">
             Loading star catalogs...
           </div>
         ) : loadError ? (
@@ -581,6 +1069,18 @@ export default function App() {
                 onSelectObject={setSelected}
                 onStopTracking={handleStopTracking}
                 onViewTelemetry={handleTelemetry}
+                flyMode={flyMode}
+                vehicleMode={vehicleMode}
+                flightControlRef={flightControlRef}
+                onFlightTelemetry={setFlightTelemetry}
+                onFlightMilestone={handleFlightMilestone}
+                onRequestSwitchVehicle={handleChangeVehicle}
+                onExitFlyMode={handleExitFlyMode}
+                navTarget={navTarget}
+                navAutopilot={navAutopilot}
+                navMarkerRef={navMarkerRef}
+                onToggleAutopilot={handleToggleAutopilot}
+                onDisengageAutopilot={handleDisengageAutopilot}
               />
             ) : (
               <SkyMapView
@@ -604,6 +1104,22 @@ export default function App() {
               />
             )}
 
+            {flyMode && viewMode === "3d" && (
+              <FlightHud
+                telemetry={flightTelemetry}
+                audioEnabled={settings.flightAudioEnabled}
+                navTarget={navTarget}
+                navAutopilot={navAutopilot}
+                navMarkerRef={navMarkerRef}
+                onToggleAudio={handleToggleFlightAudio}
+                onChangeVehicle={handleChangeVehicle}
+                onSelectNavTarget={handleSelectNavTarget}
+                onToggleAutopilot={handleToggleAutopilot}
+                onExit={handleExitFlyMode}
+                onSetControl={handleSetFlightControl}
+              />
+            )}
+
             {/* Compact legend pill when the 3D/2D Sepia Alternate-Calendar overlay is active */}
             {settings.sepiaOverlay && (
               <div className="pointer-events-none absolute left-3 top-[52px] z-20 inline-flex items-center gap-2 rounded-lg border border-amber-400/50 bg-[#241a0d]/88 px-2.5 py-1 text-[11px] text-amber-100 shadow-lg">
@@ -623,99 +1139,103 @@ export default function App() {
               </div>
             )}
 
-            {/* Top-left Search + Tracking lock status */}
-            <div className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-col gap-1.5">
-              <div className="relative w-56 sm:w-68">
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onFocus={() => setSearchOpen(true)}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    setSearchOpen(true);
-                  }}
-                  placeholder="Search stars, planets, M31..."
-                  className="w-full rounded-xl border border-slate-700/80 bg-slate-950/90 py-1.5 pl-8 pr-7 text-xs text-slate-100 placeholder-slate-400 focus:border-sky-500 focus:outline-none sm:text-sm"
-                />
-                {searchQuery && (
-                  <button
-                    onClick={() => {
-                      setSearchQuery("");
-                      setSearchOpen(false);
+            {/* Top-left Search + Tracking lock status (hidden during Fly Mode for uncluttered cockpit) */}
+            {!flyMode && (
+              <div className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-col gap-1.5">
+                <div className="relative w-56 sm:w-68">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#b8ac9b]" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onFocus={() => setSearchOpen(true)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value);
+                      setSearchOpen(true);
                     }}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-                    aria-label="Clear search"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                )}
-                {searchOpen && searchResults.length > 0 && (
-                  <div className="mt-1 max-h-60 overflow-y-auto rounded-xl border border-slate-700/80 bg-slate-950/95 p-1 shadow-xl">
-                    {searchResults.map((item) => (
-                      <button
-                        key={`${item.type}-${item.id}`}
-                        onClick={() => jumpFromSearch(item)}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-slate-200 transition hover:bg-sky-500/20 hover:text-white sm:text-sm"
-                      >
-                        <span className="truncate font-medium">{item.name}</span>
-                        <span className="ml-2 shrink-0 text-[10px] uppercase tracking-wide text-slate-400">
-                          {(item.type ?? "").replace(/_/g, " ")}
-                        </span>
-                      </button>
-                    ))}
+                    placeholder="Search stars, planets, M31..."
+                    className="w-full rounded-xl border border-[#3d342b] bg-[#16120e]/92 py-1.5 pl-8 pr-7 text-xs text-[#f6f1e9] placeholder-[#9e9181] focus:border-amber-500 focus:outline-none sm:text-sm"
+                  />
+                  {searchQuery && (
+                    <button
+                      onClick={() => {
+                        setSearchQuery("");
+                        setSearchOpen(false);
+                      }}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[#b8ac9b] hover:text-white"
+                      aria-label="Clear search"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                  {searchOpen && searchResults.length > 0 && (
+                    <div className="mt-1 max-h-60 overflow-y-auto rounded-xl border border-[#3d342b] bg-[#16120e]/95 p-1 shadow-xl">
+                      {searchResults.map((item) => (
+                        <button
+                          key={`${item.type}-${item.id}`}
+                          onClick={() => jumpFromSearch(item)}
+                          className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-xs text-[#e6dfd3] transition hover:bg-amber-500/20 hover:text-white sm:text-sm"
+                        >
+                          <span className="truncate font-medium">{item.name}</span>
+                          <span className="ml-2 shrink-0 text-[10px] uppercase tracking-wide text-[#9e9181]">
+                            {(item.type ?? "").replace(/_/g, " ")}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {trackedObject && (
+                  <div className="inline-flex w-fit items-center gap-2 rounded-xl border border-amber-500/50 bg-[#16120e]/92 px-2.5 py-1 text-xs text-amber-200">
+                    <Crosshair className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="font-medium">Tracking {trackedObject.name}</span>
+                    <button
+                      onClick={() => setTrackedObject(null)}
+                      className="rounded p-0.5 text-amber-300 hover:bg-amber-500/20"
+                      title="Stop Tracking"
+                      aria-label="Stop Tracking"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
                   </div>
                 )}
               </div>
+            )}
 
-              {trackedObject && (
-                <div className="inline-flex w-fit items-center gap-2 rounded-xl border border-amber-500/50 bg-slate-950/90 px-2.5 py-1 text-xs text-amber-200">
-                  <Crosshair className="h-3.5 w-3.5 text-amber-400" />
-                  <span className="font-medium">Tracking {trackedObject.name}</span>
-                  <button
-                    onClick={() => setTrackedObject(null)}
-                    className="rounded p-0.5 text-amber-300 hover:bg-amber-500/20"
-                    title="Stop Tracking"
-                    aria-label="Stop Tracking"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
+            {/* Top-right compact telemetry readout (hidden during Fly Mode) */}
+            {!flyMode && (
+              <div className="pointer-events-auto absolute right-3 top-3 z-20 flex flex-col items-end gap-1.5">
+                <div className="tabular-nums rounded-xl border border-[#3d342b] bg-[#16120e]/92 px-2.5 py-1.5 text-[11px] text-[#e6dfd3] sm:text-xs">
+                  <span className="font-semibold text-amber-400">{compassLabel}</span>{" "}
+                  {telemetry.az.toFixed(0)}° · Alt {telemetry.alt.toFixed(0)}° · FOV{" "}
+                  {telemetry.fov.toFixed(0)}°
                 </div>
-              )}
-            </div>
-
-            {/* Top-right compact telemetry readout */}
-            <div className="pointer-events-auto absolute right-3 top-3 z-20 flex flex-col items-end gap-1.5">
-              <div className="tabular-nums rounded-xl border border-slate-700/80 bg-slate-950/90 px-2.5 py-1.5 text-[11px] text-slate-200 sm:text-xs">
-                <span className="font-semibold text-emerald-400">{compassLabel}</span>{" "}
-                {telemetry.az.toFixed(0)}° · Alt {telemetry.alt.toFixed(0)}° · FOV{" "}
-                {telemetry.fov.toFixed(0)}°
+                {retrogradeCount > 0 && (
+                  <div className="rounded-lg border border-rose-500/40 bg-[#16120e]/92 px-2 py-0.5 text-[11px] font-medium text-rose-200">
+                    {retrogradeCount} ℞ Retrograde
+                  </div>
+                )}
               </div>
-              {retrogradeCount > 0 && (
-                <div className="rounded-lg border border-rose-500/40 bg-slate-950/90 px-2 py-0.5 text-[11px] font-medium text-rose-200">
-                  {retrogradeCount} ℞ Retrograde
-                </div>
-              )}
-            </div>
+            )}
 
             {/* Alert toast stack */}
             {alerts.length > 0 && (
-              <div className="pointer-events-none absolute left-1/2 top-14 z-30 flex w-full max-w-md -translate-x-1/2 flex-col gap-1.5 px-3">
+              <div className={`pointer-events-none absolute left-1/2 z-30 flex w-full max-w-md -translate-x-1/2 flex-col gap-1.5 px-3 ${flyMode ? "top-28" : "top-14"}`}>
                 {alerts.map((a) => (
                   <div
                     key={a.id}
                     className={`pointer-events-auto flex items-start justify-between gap-2 rounded-xl border px-3 py-2 text-xs shadow-xl ${
                       a.kind === "retrograde"
-                        ? "border-rose-500/60 bg-slate-950/95 text-rose-100"
+                        ? "border-rose-500/60 bg-[#16120e]/95 text-rose-100"
                         : a.kind === "direct"
-                          ? "border-emerald-500/60 bg-slate-950/95 text-emerald-100"
-                          : "border-sky-500/50 bg-slate-950/95 text-sky-100"
+                          ? "border-emerald-500/60 bg-[#16120e]/95 text-emerald-100"
+                          : "border-amber-400/60 bg-[#16120e]/95 text-amber-100"
                     }`}
                   >
                     <span>{a.message}</span>
                     <button
                       onClick={() => setAlerts((prev) => prev.filter((x) => x.id !== a.id))}
-                      className="text-slate-400 hover:text-white"
+                      className="text-[#b8ac9b] hover:text-white"
                       aria-label="Dismiss alert"
                     >
                       <X className="h-3.5 w-3.5" />
@@ -725,12 +1245,13 @@ export default function App() {
               </div>
             )}
 
-            {/* Collapsible unified bottom control dock */}
+            {/* Collapsible unified bottom control dock (hidden during Fly Mode) */}
+            {!flyMode && (
             <div className="pointer-events-none absolute bottom-2.5 left-2.5 right-2.5 z-20 flex flex-col items-stretch gap-1.5">
               <div className="flex justify-center">
                 <button
                   onClick={() => setDockCollapsed((c) => !c)}
-                  className="pointer-events-auto inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-slate-700/80 bg-slate-950/90 px-3 py-1 text-[11px] font-medium text-slate-300 transition hover:text-white"
+                  className="pointer-events-auto inline-flex items-center gap-1 rounded-t-lg border border-b-0 border-[#3d342b] bg-[#16120e]/92 px-3 py-1 text-[11px] font-medium text-[#cfc4b4] transition hover:text-white"
                   aria-label={dockCollapsed ? "Expand controls" : "Collapse controls"}
                 >
                   {dockCollapsed ? (
@@ -748,16 +1269,16 @@ export default function App() {
               </div>
 
               {!dockCollapsed && (
-                <div className="pointer-events-auto flex flex-col gap-1.5 rounded-2xl border border-slate-700/80 bg-slate-950/92 p-2 shadow-2xl">
+                <div className="pointer-events-auto flex flex-col gap-1.5 rounded-2xl border border-[#3d342b] bg-[#16120e]/94 p-2 shadow-2xl">
                   {/* Row 1: 3D/2D + Layers */}
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <div className="flex items-center gap-0.5 rounded-lg border border-slate-800 bg-slate-900 p-0.5">
+                    <div className="flex items-center gap-0.5 rounded-lg border border-[#372f27] bg-[#211b16] p-0.5">
                       <button
                         onClick={() => setViewMode("3d")}
                         className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition ${
                           viewMode === "3d"
-                            ? "bg-sky-500 text-slate-950"
-                            : "text-slate-300 hover:bg-slate-800"
+                            ? "bg-amber-500 text-[#120f0c]"
+                            : "text-[#cfc4b4] hover:bg-[#2c251e]"
                         }`}
                         title="3D WebGL Sky Dome"
                       >
@@ -768,8 +1289,8 @@ export default function App() {
                         onClick={() => setViewMode("2d")}
                         className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold transition ${
                           viewMode === "2d"
-                            ? "bg-sky-500 text-slate-950"
-                            : "text-slate-300 hover:bg-slate-800"
+                            ? "bg-amber-500 text-[#120f0c]"
+                            : "text-[#cfc4b4] hover:bg-[#2c251e]"
                         }`}
                         title="2D Stereographic Sky Chart"
                       >
@@ -787,8 +1308,8 @@ export default function App() {
                             onClick={() => handleToggleLayer(key)}
                             className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition ${
                               active
-                                ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40"
-                                : "text-slate-400 hover:bg-slate-800 hover:text-slate-200"
+                                ? "bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/45"
+                                : "text-[#9e9181] hover:bg-[#26201a] hover:text-[#f6f1e9]"
                             }`}
                             title={`Toggle ${label}`}
                           >
@@ -801,14 +1322,14 @@ export default function App() {
                   </div>
 
                   {/* Row 2: HDRI / Sepia Calendar / TTS / Time Travel */}
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-slate-800/80 pt-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-[#2b241d] pt-1.5">
                     <div className="flex flex-wrap items-center gap-1">
                       <button
                         onClick={() => handleUpdateSettings({ hdriEnabled: !settings.hdriEnabled })}
                         className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
                           settings.hdriEnabled
-                            ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-200"
-                            : "border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
+                            ? "border-amber-400/50 bg-amber-500/20 text-amber-200"
+                            : "border-[#372f27] bg-[#211b16] text-[#9e9181] hover:text-[#f6f1e9]"
                         }`}
                         title="Toggle Gaia EDR3 HDRI Sky Dome"
                       >
@@ -817,13 +1338,30 @@ export default function App() {
                       </button>
 
                       <button
+                        onClick={handleToggleFlyMode}
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                          flyMode
+                            ? "border-amber-400/70 bg-amber-500 text-[#120f0c]"
+                            : "border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                        }`}
+                        title="Launch Fly Mode (Airplane vs Starship intergalactic travel)"
+                      >
+                        {vehicleMode === "starship" ? (
+                          <Rocket className="h-3 w-3" />
+                        ) : (
+                          <Plane className="h-3 w-3" />
+                        )}
+                        Fly
+                      </button>
+
+                      <button
                         onClick={() =>
                           handleUpdateSettings({ sepiaOverlay: !settings.sepiaOverlay })
                         }
                         className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-medium transition ${
                           settings.sepiaOverlay
-                            ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
-                            : "border-slate-800 bg-slate-900 text-slate-400 hover:text-slate-200"
+                            ? "border-amber-400/60 bg-amber-500/25 text-amber-100"
+                            : "border-[#372f27] bg-[#211b16] text-[#9e9181] hover:text-[#f6f1e9]"
                         }`}
                         title="Toggle Transparent Sepia Calendar Wheel"
                       >
@@ -839,11 +1377,11 @@ export default function App() {
                               calendarSystem: e.target.value as CalendarSystem,
                             })
                           }
-                          className="rounded-lg border border-amber-500/40 bg-slate-900 px-2 py-1 text-[11px] text-amber-200 focus:outline-none"
+                          className="rounded-lg border border-amber-500/40 bg-[#211b16] px-2 py-1 text-[11px] text-amber-200 focus:outline-none"
                           aria-label="Calendar system"
                         >
                           {calendarOptions.map((o) => (
-                            <option key={o.id} value={o.id} className="bg-slate-900">
+                            <option key={o.id} value={o.id} className="bg-[#1b1713]">
                               {o.label}
                             </option>
                           ))}
@@ -852,7 +1390,7 @@ export default function App() {
 
                       <button
                         onClick={handleSpeakBrief}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#372f27] bg-[#211b16] px-2 py-1 text-[11px] font-medium text-[#cfc4b4] transition hover:bg-[#2c251e] hover:text-white"
                         title="Speak Live Sky Brief (free browser TTS)"
                       >
                         <Volume2 className="h-3 w-3" />
@@ -861,7 +1399,7 @@ export default function App() {
 
                       <button
                         onClick={() => setSettingsOpen(true)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#372f27] bg-[#211b16] px-2 py-1 text-[11px] font-medium text-[#cfc4b4] transition hover:bg-[#2c251e] hover:text-white"
                         title="Customize shaders, textures, fonts & alerts"
                       >
                         <SlidersHorizontal className="h-3 w-3" />
@@ -880,7 +1418,7 @@ export default function App() {
                               ),
                           )
                         }
-                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-slate-300 hover:bg-slate-800"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#211b16] text-[#cfc4b4] hover:bg-[#2c251e]"
                         title="Step backward"
                         aria-label="Step backward"
                       >
@@ -891,7 +1429,7 @@ export default function App() {
                         className={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
                           isPlaying
                             ? "bg-amber-500/25 text-amber-300 ring-1 ring-amber-400/50"
-                            : "bg-slate-900 text-slate-200 hover:bg-slate-800"
+                            : "bg-[#211b16] text-[#e6dfd3] hover:bg-[#2c251e]"
                         }`}
                         title={isPlaying ? "Pause time lapse" : "Play time lapse"}
                         aria-label={isPlaying ? "Pause time lapse" : "Play time lapse"}
@@ -907,7 +1445,7 @@ export default function App() {
                               ),
                           )
                         }
-                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-slate-300 hover:bg-slate-800"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#211b16] text-[#cfc4b4] hover:bg-[#2c251e]"
                         title="Step forward"
                         aria-label="Step forward"
                       >
@@ -916,7 +1454,7 @@ export default function App() {
                       <select
                         value={timeSpeed}
                         onChange={(e) => setTimeSpeed(e.target.value as "10m" | "6h" | "1d")}
-                        className="rounded-lg border border-slate-800 bg-slate-900 px-1.5 py-1 text-[11px] text-slate-200 focus:outline-none"
+                        className="rounded-lg border border-[#372f27] bg-[#211b16] px-1.5 py-1 text-[11px] text-[#e6dfd3] focus:outline-none"
                         aria-label="Time lapse speed"
                       >
                         <option value="10m">10m/tick</option>
@@ -933,7 +1471,7 @@ export default function App() {
                             setTime(next);
                           }
                         }}
-                        className="tabular-nums rounded-lg border border-slate-800 bg-slate-900 px-2 py-1 text-[11px] text-slate-200 focus:border-sky-500 focus:outline-none"
+                        className="tabular-nums rounded-lg border border-[#372f27] bg-[#211b16] px-2 py-1 text-[11px] text-[#e6dfd3] focus:border-amber-500 focus:outline-none"
                         aria-label="Observation date and time"
                       />
                       <button
@@ -941,7 +1479,7 @@ export default function App() {
                           setIsPlaying(false);
                           setTime(new Date());
                         }}
-                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-slate-300 hover:bg-slate-800"
+                        className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#211b16] text-[#cfc4b4] hover:bg-[#2c251e]"
                         title="Jump to Now"
                         aria-label="Jump to Now"
                       >
@@ -949,7 +1487,7 @@ export default function App() {
                       </button>
                       <button
                         onClick={() => setDockCollapsed(true)}
-                        className="hidden h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-slate-400 hover:bg-slate-800 hover:text-white lg:flex"
+                        className="hidden h-7 w-7 items-center justify-center rounded-lg bg-[#211b16] text-[#9e9181] hover:bg-[#2c251e] hover:text-white lg:flex"
                         title="Minimize controls"
                         aria-label="Minimize controls"
                       >
@@ -960,6 +1498,7 @@ export default function App() {
                 </div>
               )}
             </div>
+            )}
           </div>
         ) : tab === "clouds" ? (
           <div className="h-full overflow-y-auto">
@@ -983,6 +1522,7 @@ export default function App() {
           retrogradeInfo={retrogradeMap[selected.id] ?? null}
           isTracked={trackedObject?.id === selected.id}
           onToggleTrack={handleToggleTrack}
+          onFlyTo={handleFlyToObject}
           onClose={() => setSelected(null)}
           onLocate={handleLocate}
         />

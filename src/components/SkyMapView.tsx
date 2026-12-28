@@ -22,7 +22,7 @@ import {
   raDecToAltAz,
 } from "../lib/astronomy";
 import { eclipticToRaDec, equatorialToGalacticVec, getCalendarSegments } from "../lib/astrology";
-import { GAIA_HDRI_ASSET_URL, getConstellationArtUrl } from "../lib/skyTextures";
+import { EARTH_GROUND_HDRI_URL, GAIA_HDRI_ASSET_URL, getConstellationArtUrl } from "../lib/skyTextures";
 
 interface SkyMapViewProps {
   stars: SkyStar[];
@@ -130,6 +130,7 @@ export function SkyMapView({
   const hitTargetsRef = useRef<HitTarget[]>([]);
   const artCacheRef = useRef<Map<string, HTMLImageElement | "failed">>(new Map());
   const hdriPixelsRef = useRef<{ data: Uint8ClampedArray; w: number; h: number; vScale: number } | null>(null);
+  const groundPixelsRef = useRef<{ data: Uint8ClampedArray; w: number; h: number; vScale: number } | null>(null);
   const hdriBufferCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchDistRef = useRef<number | null>(null);
@@ -311,6 +312,85 @@ export function SkyMapView({
     };
   }, [settings.hdriEnabled, settings.customHdriUrl, settings.customHdriIsHdr]);
 
+  // Load Earth surface ground HDR (including .hdr radiance files) for dual-HDR horizon blending in 2D.
+  useEffect(() => {
+    if (!settings.earthGroundEnabled) return;
+    let cancelled = false;
+
+    const ensureBuf = () => {
+      if (!hdriBufferCanvasRef.current) {
+        hdriBufferCanvasRef.current = document.createElement("canvas");
+      }
+    };
+
+    if (settings.customGroundUrl && settings.customGroundIsHdr) {
+      const loader = new HDRLoader();
+      loader.setDataType(FloatType);
+      loader.load(settings.customGroundUrl, (tex) => {
+        if (cancelled) {
+          tex.dispose();
+          return;
+        }
+        const img = tex.image as { data: Float32Array; width: number; height: number };
+        const sw = img.width;
+        const sh = img.height;
+        const srcData = img.data;
+        const step = sw > 1024 ? Math.ceil(sw / 1024) : 1;
+        const tw = Math.max(1, Math.floor(sw / step));
+        const th = Math.max(1, Math.floor(sh / step));
+        const rgba = new Uint8ClampedArray(tw * th * 4);
+        for (let y = 0; y < th; y++) {
+          const sy = Math.min(sh - 1, y * step);
+          for (let x = 0; x < tw; x++) {
+            const sx = Math.min(sw - 1, x * step);
+            const si = (sy * sw + sx) * 4;
+            const di = (y * tw + x) * 4;
+            for (let c = 0; c < 3; c++) {
+              const lin = Math.max(0, srcData[si + c] ?? 0);
+              const mapped = lin / (1 + lin);
+              rgba[di + c] = Math.min(255, Math.round(Math.pow(mapped, 1 / 2.2) * 255));
+            }
+            rgba[di + 3] = 255;
+          }
+        }
+        const aspect = sw > 0 && sh > 0 ? sw / sh : 2.0;
+        const vScale = aspect >= 1.9 && aspect <= 2.1 ? 1.0 : Math.min(1.0, aspect / 2.0);
+        groundPixelsRef.current = { data: rgba, w: tw, h: th, vScale };
+        tex.dispose();
+        ensureBuf();
+        setArtTick((t) => t + 1);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const url = settings.customGroundUrl ?? EARTH_GROUND_HDRI_URL;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (cancelled) return;
+      const c = document.createElement("canvas");
+      const tw = Math.min(1024, img.naturalWidth || 1024);
+      const th = Math.min(512, img.naturalHeight || 512);
+      c.width = tw;
+      c.height = th;
+      const g = c.getContext("2d");
+      if (!g) return;
+      g.drawImage(img, 0, 0, tw, th);
+      const imgData = g.getImageData(0, 0, tw, th);
+      const aspect = img.naturalWidth > 0 && img.naturalHeight > 0 ? img.naturalWidth / img.naturalHeight : 2.0;
+      const vScale = aspect >= 1.9 && aspect <= 2.1 ? 1.0 : Math.min(1.0, aspect / 2.0);
+      groundPixelsRef.current = { data: imgData.data, w: tw, h: th, vScale };
+      ensureBuf();
+      setArtTick((t) => t + 1);
+    };
+    img.src = url;
+    return () => {
+      cancelled = true;
+    };
+  }, [settings.earthGroundEnabled, settings.customGroundUrl, settings.customGroundIsHdr]);
+
   // Lazy-load constellation artwork when toggled on.
   useEffect(() => {
     if (!layers.constellationArt) return;
@@ -412,8 +492,11 @@ export function SkyMapView({
     ctx.fillStyle = "#03050a";
     ctx.fillRect(0, 0, width, height);
 
-    if (settings.hdriEnabled && hdriPixelsRef.current && hdriBufferCanvasRef.current) {
-      const src = hdriPixelsRef.current;
+    const hasSky = Boolean(settings.hdriEnabled && hdriPixelsRef.current);
+    const hasGround = Boolean(settings.earthGroundEnabled && groundPixelsRef.current);
+    if ((hasSky || hasGround) && hdriBufferCanvasRef.current) {
+      const skySrc = hasSky ? hdriPixelsRef.current : null;
+      const groundSrc = hasGround ? groundPixelsRef.current : null;
       const buf = hdriBufferCanvasRef.current;
       // Match viewport aspect ratio cleanly at crisp resolution for smooth panning.
       const bw = Math.min(320, Math.max(180, Math.round(width * 0.28)));
@@ -427,7 +510,6 @@ export function SkyMapView({
         const out = bctx.createImageData(bw, bh);
         const dst = out.data;
 
-        // Precompute exact inverse basis for alt/az -> equatorial -> galactic.
         const alt0 = view.alt * DEG_TO_RAD;
         const az0 = view.az * DEG_TO_RAD;
         const sinAlt0 = Math.sin(alt0);
@@ -438,14 +520,44 @@ export function SkyMapView({
         const cosLat = Math.cos(lat);
         const lstRad = lst * DEG_TO_RAD;
         const exp = Math.max(0.15, Math.min(1.8, settings.hdriExposure * 0.72));
+        const gExp = Math.max(0.2, Math.min(2.4, settings.earthGroundExposure));
+        const bandTop = Math.max(0.03, settings.earthSkyBlend * 0.34);
         const isEquatorial = settings.hdriFrame === "equatorial";
         const uSign = settings.hdriFlipX ? 1 : -1;
         const vSign = settings.hdriFlipY ? 1 : -1;
         const lonOffset = settings.hdriOffsetDeg / 360;
-        const vScale = src.vScale;
-        const sw = src.w;
-        const sh = src.h;
-        const sd = src.data;
+
+        const sampleEquirect = (
+          s: { data: Uint8ClampedArray; w: number; h: number },
+          u: number,
+          v: number,
+          gain: number,
+        ): [number, number, number] => {
+          const sw = s.w;
+          const sh = s.h;
+          const sd = s.data;
+          const fxPos = u * sw - 0.5;
+          const fyPos = v * sh - 0.5;
+          const ix0 = ((Math.floor(fxPos) % sw) + sw) % sw;
+          const ix1 = (ix0 + 1) % sw;
+          const iy0 = Math.max(0, Math.min(sh - 1, Math.floor(fyPos)));
+          const iy1 = Math.max(0, Math.min(sh - 1, iy0 + 1));
+          const tx = fxPos - Math.floor(fxPos);
+          const ty = Math.max(0, Math.min(1, fyPos - iy0));
+          const i00 = (iy0 * sw + ix0) * 4;
+          const i10 = (iy0 * sw + ix1) * 4;
+          const i01 = (iy1 * sw + ix0) * 4;
+          const i11 = (iy1 * sw + ix1) * 4;
+          const w00 = (1 - tx) * (1 - ty);
+          const w10 = tx * (1 - ty);
+          const w01 = (1 - tx) * ty;
+          const w11 = tx * ty;
+          return [
+            (sd[i00]! * w00 + sd[i10]! * w10 + sd[i01]! * w01 + sd[i11]! * w11) * gain,
+            (sd[i00 + 1]! * w00 + sd[i10 + 1]! * w10 + sd[i01 + 1]! * w01 + sd[i11 + 1]! * w11) * gain,
+            (sd[i00 + 2]! * w00 + sd[i10 + 2]! * w10 + sd[i01 + 2]! * w01 + sd[i11 + 2]! * w11) * gain,
+          ];
+        };
 
         for (let py = 0; py < bh; py++) {
           const yNorm = (height * 0.5 - ((py + 0.5) / bh) * height) / projScale;
@@ -461,63 +573,66 @@ export function SkyMapView({
             const dAz = Math.atan2(xNorm * sinC, rho * cosAlt0 * cosC - yNorm * sinAlt0 * sinC);
             const az = az0 + dAz;
 
-            // Alt/Az -> Equatorial unit vector
-            const cosAlt = Math.cos(alt);
-            const sinDec = sinAlt * sinLat + cosAlt * cosLat * Math.cos(az);
-            const dec = Math.asin(Math.max(-1, Math.min(1, sinDec)));
-            const ha = Math.atan2(-Math.sin(az) * cosAlt, cosLat * sinAlt - sinLat * cosAlt * Math.cos(az));
-            const ra = lstRad - ha;
-            const cosDec = Math.cos(dec);
-            const ex = cosDec * Math.cos(ra);
-            const ey = cosDec * Math.sin(ra);
-            const ez = sinDec;
+            let sr = 3;
+            let sg = 5;
+            let sb = 10;
+            if (skySrc) {
+              const cosAlt = Math.cos(alt);
+              const sinDec = sinAlt * sinLat + cosAlt * cosLat * Math.cos(az);
+              const dec = Math.asin(Math.max(-1, Math.min(1, sinDec)));
+              const ha = Math.atan2(-Math.sin(az) * cosAlt, cosLat * sinAlt - sinLat * cosAlt * Math.cos(az));
+              const ra = lstRad - ha;
+              const cosDec = Math.cos(dec);
+              const ex = cosDec * Math.cos(ra);
+              const ey = cosDec * Math.sin(ra);
+              const ez = sinDec;
 
-            let lon: number;
-            let phi: number;
-            if (isEquatorial) {
-              lon = Math.atan2(ey, ex);
-              phi = dec;
-            } else {
-              const [gx, gy, gz] = equatorialToGalacticVec(ex, ey, ez);
-              lon = Math.atan2(gy, gx);
-              phi = Math.asin(Math.max(-1, Math.min(1, gz)));
+              let lon: number;
+              let phi: number;
+              if (isEquatorial) {
+                lon = Math.atan2(ey, ex);
+                phi = dec;
+              } else {
+                const [gx, gy, gz] = equatorialToGalacticVec(ex, ey, ez);
+                lon = Math.atan2(gy, gx);
+                phi = Math.asin(Math.max(-1, Math.min(1, gz)));
+              }
+              let u = 0.5 + uSign * (lon / (Math.PI * 2)) + lonOffset;
+              u = u - Math.floor(u);
+              const v = Math.max(0.001, Math.min(0.999, 0.5 + vSign * (phi / Math.PI) * skySrc.vScale));
+              [sr, sg, sb] = sampleEquirect(skySrc, u, v, exp);
             }
 
-            let u = 0.5 + uSign * (lon / (Math.PI * 2)) + lonOffset;
-            u = u - Math.floor(u);
-            // In Canvas 2D row 0 is TOP (+90°), so standard v = 0.5 - (phi/PI)*vScale.
-            const v = Math.max(0.001, Math.min(0.999, 0.5 + vSign * (phi / Math.PI) * vScale));
+            let r = sr;
+            let g = sg;
+            let b = sb;
+            if (groundSrc) {
+              let gu = 0.5 - az / (Math.PI * 2);
+              gu = gu - Math.floor(gu);
+              // Canvas 2D row 0 is TOP (+90° zenith), bottom row is nadir (-90°).
+              const gv = Math.max(0.001, Math.min(0.999, 0.5 - (alt / Math.PI) * groundSrc.vScale));
+              const [gr, gg, gb] = sampleEquirect(groundSrc, gu, gv, gExp);
 
-            // Seam-wrapped bilinear filtering eliminates blocky shimmer when panning.
-            const fxPos = u * sw - 0.5;
-            const fyPos = v * sh - 0.5;
-            const ix0 = ((Math.floor(fxPos) % sw) + sw) % sw;
-            const ix1 = (ix0 + 1) % sw;
-            const iy0 = Math.max(0, Math.min(sh - 1, Math.floor(fyPos)));
-            const iy1 = Math.max(0, Math.min(sh - 1, iy0 + 1));
-            const tx = fxPos - Math.floor(fxPos);
-            const ty = Math.max(0, Math.min(1, fyPos - iy0));
-
-            const i00 = (iy0 * sw + ix0) * 4;
-            const i10 = (iy0 * sw + ix1) * 4;
-            const i01 = (iy1 * sw + ix0) * 4;
-            const i11 = (iy1 * sw + ix1) * 4;
-            const w00 = (1 - tx) * (1 - ty);
-            const w10 = tx * (1 - ty);
-            const w01 = (1 - tx) * ty;
-            const w11 = tx * ty;
+              const t = Math.max(0, Math.min(1, (sinAlt + 0.04) / (bandTop + 0.04)));
+              const skyWeight = t * t * (3 - 2 * t);
+              const gw = 1 - skyWeight;
+              const rim = Math.exp(-Math.abs(sinAlt - 0.015) * 14) * 0.45;
+              r = sr * skyWeight + gr * gw + 28 * rim;
+              g = sg * skyWeight + gg * gw + 41 * rim;
+              b = sb * skyWeight + gb * gw + 76 * rim;
+            }
 
             const di = (py * bw + px) * 4;
-            dst[di] = Math.min(255, (sd[i00]! * w00 + sd[i10]! * w10 + sd[i01]! * w01 + sd[i11]! * w11) * exp);
-            dst[di + 1] = Math.min(255, (sd[i00 + 1]! * w00 + sd[i10 + 1]! * w10 + sd[i01 + 1]! * w01 + sd[i11 + 1]! * w11) * exp);
-            dst[di + 2] = Math.min(255, (sd[i00 + 2]! * w00 + sd[i10 + 2]! * w10 + sd[i01 + 2]! * w01 + sd[i11 + 2]! * w11) * exp);
+            dst[di] = Math.min(255, r);
+            dst[di + 1] = Math.min(255, g);
+            dst[di + 2] = Math.min(255, b);
             dst[di + 3] = 255;
           }
         }
         bctx.putImageData(out, 0, 0);
         ctx.save();
         ctx.imageSmoothingEnabled = true;
-        ctx.globalAlpha = 0.9;
+        ctx.globalAlpha = 0.94;
         ctx.drawImage(buf, 0, 0, width, height);
         ctx.restore();
       }

@@ -100,6 +100,7 @@ export type AppTab = "sky" | "clouds" | "catalog";
 export type ViewDimension = "3d" | "2d";
 export type CalendarSystem = "tropical" | "sidereal" | "chinese" | "mayan";
 export type HdriFrameMode = "galactic" | "equatorial";
+export type VehicleMode = "airplane" | "starship";
 export type StarShaderMode = "optical" | "diffraction" | "bokeh" | "corona";
 export type PlanetShaderMode = "pbr" | "emissive" | "brass" | "wireframe";
 export type PlanetTextureMode = "procedural" | "nasa" | "solid";
@@ -141,6 +142,13 @@ export interface SkySettings {
   customHdriUrl: string | null;
   customHdriName: string | null;
   customHdriIsHdr: boolean;
+  earthGroundEnabled: boolean;
+  earthGroundExposure: number;
+  earthSkyBlend: number;
+  customGroundUrl: string | null;
+  customGroundName: string | null;
+  customGroundIsHdr: boolean;
+  flightAudioEnabled: boolean;
   sepiaOverlay: boolean;
   calendarSystem: CalendarSystem;
   sepiaOpacity: number;
@@ -173,6 +181,13 @@ export const DEFAULT_SKY_SETTINGS: SkySettings = {
   customHdriUrl: null,
   customHdriName: null,
   customHdriIsHdr: false,
+  earthGroundEnabled: true,
+  earthGroundExposure: 1.05,
+  earthSkyBlend: 0.48,
+  customGroundUrl: null,
+  customGroundName: null,
+  customGroundIsHdr: false,
+  flightAudioEnabled: true,
   sepiaOverlay: false,
   calendarSystem: "tropical",
   sepiaOpacity: 0.62,
@@ -212,8 +227,61 @@ export interface AstrologicalAngles {
 export interface SkyAlert {
   id: string;
   message: string;
-  kind: "retrograde" | "direct" | "rise" | "set" | "info";
+  kind: "retrograde" | "direct" | "rise" | "set" | "info" | "milestone";
   timestamp: number;
+}
+
+export interface FlightControlInput {
+  pitchUp: boolean;
+  pitchDown: boolean;
+  turnLeft: boolean;
+  turnRight: boolean;
+  throttleUp: boolean;
+  throttleDown: boolean;
+  boost: boolean;
+}
+
+export interface FlightNavTarget {
+  id: string;
+  name: string;
+  kind: "star" | "planet" | "moon" | "dwarf_planet" | "deep_sky";
+  ra?: number | null;
+  dec?: number | null;
+}
+
+export interface FlightTelemetry {
+  active: boolean;
+  vehicle: VehicleMode;
+  altitudeKm: number;
+  speedKms: number;
+  headingDeg: number;
+  pitchDeg: number;
+  rollDeg: number;
+  gravityG: number;
+  throttle: number;
+  escapedGravity: boolean;
+  atCeiling: boolean;
+  zoneName: string;
+  score: number;
+  beaconsCollected: number;
+  totalBeacons: number;
+  nearestBeaconDistKm: number | null;
+  distanceTravelledKm: number;
+  bestAltitudeKm: number;
+  bestScore: number;
+  warpFactor: number;
+  // Repurposed flight navigation (duplicated from object tracking) & solar system exploration.
+  navTargetId: string | null;
+  navTargetName: string | null;
+  navDistanceKm: number | null;
+  navEtaSec: number | null;
+  navAutopilot: boolean;
+  navArrived: boolean;
+  exploredCount: number;
+  totalBodies: number;
+  exploredIds: string[];
+  nearestBodyName: string | null;
+  nearestBodyDistKm: number | null;
 }
 
 export const PRESET_LOCATIONS: ObserverLocation[] = [

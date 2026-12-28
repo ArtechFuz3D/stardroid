@@ -109,15 +109,15 @@ export function SettingsDrawer({
       aria-label="Sky Map Settings"
     >
       <div
-        className="flex h-full w-full max-w-md flex-col border-l border-slate-800 bg-slate-950 text-slate-100 shadow-2xl"
+        className="flex h-full w-full max-w-md flex-col border-l border-[#372f27] bg-[#16120e] text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
+        <div className="flex items-center justify-between border-b border-[#372f27] px-5 py-4">
           <h2 className="text-lg font-semibold text-white">Settings</h2>
           <div className="flex items-center gap-2">
             <button
               onClick={onReset}
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-800 px-2.5 py-1.5 text-xs text-slate-300 transition hover:bg-slate-800"
+              className="inline-flex items-center gap-1 rounded-lg border border-[#372f27] px-2.5 py-1.5 text-xs text-slate-300 transition hover:bg-[#2c251e]"
               title="Reset all settings to defaults"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -125,7 +125,7 @@ export function SettingsDrawer({
             </button>
             <button
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-400 transition hover:bg-[#2c251e] hover:text-white"
               aria-label="Close settings"
             >
               <X className="h-4 w-4" />
@@ -133,15 +133,15 @@ export function SettingsDrawer({
           </div>
         </div>
 
-        <div className="flex gap-1 border-b border-slate-800 px-4 py-2.5">
+        <div className="flex gap-1 border-b border-[#372f27] px-4 py-2.5">
           {tabs.map((t) => (
             <button
               key={t.id}
               onClick={() => setTab(t.id)}
               className={`whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                 tab === t.id
-                  ? "bg-sky-500 text-slate-950"
-                  : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+                  ? "bg-amber-500 text-[#120f0c]"
+                  : "text-slate-400 hover:bg-[#211b16] hover:text-slate-200"
               }`}
             >
               {t.label}
@@ -159,7 +159,7 @@ export function SettingsDrawer({
                     <button
                       key={p}
                       onClick={() => applyPreset(p)}
-                      className="rounded-lg border border-slate-800 bg-slate-900 py-2 text-xs font-medium capitalize text-slate-200 transition hover:border-sky-500/60"
+                      className="rounded-lg border border-[#372f27] bg-[#211b16] py-2 text-xs font-medium capitalize text-slate-200 transition hover:border-amber-500/60"
                     >
                       {p}
                     </button>
@@ -229,8 +229,8 @@ export function SettingsDrawer({
                       onClick={() => onUpdate({ starShader: id })}
                       className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                         settings.starShader === id
-                          ? "border-sky-500 bg-sky-500/20 text-sky-200"
-                          : "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                          ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                          : "border-[#372f27] bg-[#211b16] text-slate-300 hover:bg-[#2c251e]"
                       }`}
                     >
                       {label}
@@ -257,8 +257,8 @@ export function SettingsDrawer({
                       onClick={() => onUpdate({ planetShader: id })}
                       className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                         settings.planetShader === id
-                          ? "border-sky-500 bg-sky-500/20 text-sky-200"
-                          : "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                          ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                          : "border-[#372f27] bg-[#211b16] text-slate-300 hover:bg-[#2c251e]"
                       }`}
                     >
                       {label}
@@ -284,8 +284,8 @@ export function SettingsDrawer({
                       onClick={() => onUpdate({ planetTexture: id })}
                       className={`rounded-lg border px-2 py-2 text-xs font-medium transition ${
                         settings.planetTexture === id
-                          ? "border-sky-500 bg-sky-500/20 text-sky-200"
-                          : "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                          ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                          : "border-[#372f27] bg-[#211b16] text-slate-300 hover:bg-[#2c251e]"
                       }`}
                     >
                       {label}
@@ -313,7 +313,7 @@ export function SettingsDrawer({
                 onChange={(v) => onUpdate({ hdriExposure: v })}
               />
 
-              <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
+              <div className="space-y-3 rounded-xl border border-[#372f27] bg-[#1f1a15]/70 p-3.5">
                 <div className="text-xs font-medium text-slate-200">HDRI Projection Alignment</div>
                 <div>
                   <div className="mb-1.5 text-[11px] text-slate-400">Coordinate Frame</div>
@@ -323,8 +323,8 @@ export function SettingsDrawer({
                       onClick={() => onUpdate({ hdriFrame: "galactic" })}
                       className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                         settings.hdriFrame === "galactic"
-                          ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
-                          : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                          ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                          : "border-[#43392f] bg-[#211b16] text-slate-300 hover:bg-[#2c251e]"
                       }`}
                     >
                       Galactic (l, b)
@@ -334,8 +334,8 @@ export function SettingsDrawer({
                       onClick={() => onUpdate({ hdriFrame: "equatorial" })}
                       className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                         settings.hdriFrame === "equatorial"
-                          ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
-                          : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                          ? "border-amber-400/60 bg-amber-500/20 text-amber-200"
+                          : "border-[#43392f] bg-[#211b16] text-slate-300 hover:bg-[#2c251e]"
                       }`}
                     >
                       Equatorial (RA/Dec)
@@ -357,14 +357,14 @@ export function SettingsDrawer({
                     <button
                       type="button"
                       onClick={() => onUpdate({ hdriOffsetDeg: 0 })}
-                      className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                      className="rounded-md border border-[#43392f] bg-slate-800/80 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
                     >
                       Center 0°
                     </button>
                     <button
                       type="button"
                       onClick={() => onUpdate({ hdriOffsetDeg: 180 })}
-                      className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+                      className="rounded-md border border-[#43392f] bg-slate-800/80 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
                     >
                       Shift 180°
                     </button>
@@ -385,15 +385,15 @@ export function SettingsDrawer({
                 </div>
               </div>
 
-              <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5 space-y-2.5">
+              <div className="rounded-xl border border-[#372f27] bg-[#1f1a15]/70 p-3.5 space-y-2.5">
                 <div className="text-xs font-medium text-slate-200">
                   Custom Gaia_EDR3_flux_cartesian_2k File
                 </div>
                 <p className="text-xs text-slate-400 leading-relaxed">
                   Built-in Gaia EDR3 style equirectangular sky map is active by default. You can
-                  also load a local <code className="text-sky-300">.hdr</code>,{" "}
-                  <code className="text-sky-300">.png</code>, or{" "}
-                  <code className="text-sky-300">.jpg</code> file directly in your browser.
+                  also load a local <code className="text-amber-300">.hdr</code>,{" "}
+                  <code className="text-amber-300">.png</code>, or{" "}
+                  <code className="text-amber-300">.jpg</code> file directly in your browser.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700">
@@ -426,7 +426,77 @@ export function SettingsDrawer({
                 )}
               </div>
 
-              <div className="border-t border-slate-800 pt-5 space-y-4">
+              <div className="space-y-3 rounded-xl border border-[#372f27] bg-[#1f1a15]/70 p-3.5">
+                <ToggleField
+                  label="Earth Surface HDR (Ground Layer)"
+                  checked={settings.earthGroundEnabled}
+                  onChange={(v) => onUpdate({ earthGroundEnabled: v })}
+                />
+                <SliderField
+                  label="Ground Exposure"
+                  value={settings.earthGroundExposure}
+                  min={0.3}
+                  max={2.2}
+                  step={0.05}
+                  format={(v) => `${v.toFixed(2)} EV`}
+                  onChange={(v) => onUpdate({ earthGroundExposure: v })}
+                />
+                <SliderField
+                  label="Horizon Sky Blend"
+                  value={settings.earthSkyBlend}
+                  min={0.05}
+                  max={1.0}
+                  step={0.05}
+                  format={(v) => `${Math.round(v * 100)}%`}
+                  onChange={(v) => onUpdate({ earthSkyBlend: v })}
+                />
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-100 transition hover:bg-slate-700">
+                    <Upload className="h-3.5 w-3.5" />
+                    Load Earth HDR/Image
+                    <input
+                      type="file"
+                      accept=".hdr,.png,.jpg,.jpeg,.webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        onUpdate({
+                          earthGroundEnabled: true,
+                          customGroundUrl: URL.createObjectURL(file),
+                          customGroundName: file.name,
+                          customGroundIsHdr: /\.hdr$/i.test(file.name),
+                        });
+                      }}
+                      className="hidden"
+                    />
+                  </label>
+                  {settings.customGroundUrl && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdate({
+                          customGroundUrl: null,
+                          customGroundName: null,
+                          customGroundIsHdr: false,
+                        })
+                      }
+                      className="text-xs text-rose-300 hover:underline"
+                    >
+                      Use built-in
+                    </button>
+                  )}
+                </div>
+                {settings.customGroundName && (
+                  <p className="text-[11px] text-emerald-300">Loaded: {settings.customGroundName}</p>
+                )}
+                <ToggleField
+                  label="Fly Mode Engine Audio"
+                  checked={settings.flightAudioEnabled}
+                  onChange={(v) => onUpdate({ flightAudioEnabled: v })}
+                />
+              </div>
+
+              <div className="border-t border-[#372f27] pt-5 space-y-4">
                 <ToggleField
                   label="Sepia Astrological Calendar Overlay"
                   checked={settings.sepiaOverlay}
@@ -451,7 +521,7 @@ export function SettingsDrawer({
                         className={`rounded-lg border px-3 py-2 text-xs font-medium transition ${
                           settings.calendarSystem === id
                             ? "border-amber-500/70 bg-amber-500/20 text-amber-200"
-                            : "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                            : "border-[#372f27] bg-[#211b16] text-slate-300 hover:bg-[#2c251e]"
                         }`}
                       >
                         {label}
@@ -486,8 +556,8 @@ export function SettingsDrawer({
                       style={{ fontFamily: opt.cssFamily }}
                       className={`flex w-full items-center justify-between rounded-lg border px-3.5 py-2.5 text-left text-sm transition ${
                         settings.fontFamily === opt.id
-                          ? "border-sky-500 bg-sky-500/15 text-white"
-                          : "border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                          ? "border-amber-500 bg-amber-500/15 text-white"
+                          : "border-[#372f27] bg-[#211b16] text-slate-300 hover:bg-[#2c251e]"
                       }`}
                     >
                       <span>{opt.label}</span>
@@ -546,7 +616,7 @@ export function SettingsDrawer({
                 <select
                   value={settings.ttsVoiceURI}
                   onChange={(e) => onUpdate({ ttsVoiceURI: e.target.value })}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                  className="w-full rounded-lg border border-[#43392f] bg-[#211b16] px-3 py-2 text-xs text-slate-100 focus:border-amber-500 focus:outline-none"
                 >
                   <option value="">Default Browser Voice</option>
                   {voices.map((v) => (
@@ -584,14 +654,14 @@ export function SettingsDrawer({
                       interrupt: true,
                     })
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#43392f] bg-[#211b16] px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-[#2c251e]"
                 >
                   <Volume2 className="h-3.5 w-3.5" />
                   Test Voice
                 </button>
                 <button
                   onClick={onSpeakBrief}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-medium text-slate-950 transition hover:bg-sky-400"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-xs font-medium text-[#120f0c] transition hover:bg-amber-400"
                 >
                   Speak Sky Brief
                 </button>
@@ -604,7 +674,7 @@ export function SettingsDrawer({
           )}
         </div>
 
-        <div className="border-t border-slate-800 px-5 py-3 text-[11px] text-slate-500">
+        <div className="border-t border-[#372f27] px-5 py-3 text-[11px] text-slate-500">
           Settings are saved locally. Default preset: {DEFAULT_SKY_SETTINGS.starShader} stars ·{" "}
           {DEFAULT_SKY_SETTINGS.planetShader} planets.
         </div>
@@ -634,7 +704,7 @@ function SliderField({
     <div>
       <div className="mb-1.5 flex items-center justify-between text-xs">
         <span className="font-medium text-slate-300">{label}</span>
-        <span className="tabular-nums text-sky-300">{format(value)}</span>
+        <span className="tabular-nums text-amber-300">{format(value)}</span>
       </div>
       <input
         type="range"
@@ -667,7 +737,7 @@ function ToggleField({
         aria-checked={checked}
         onClick={() => onChange(!checked)}
         className={`relative h-5 w-9 shrink-0 rounded-full transition ${
-          checked ? "bg-sky-500" : "bg-slate-700"
+          checked ? "bg-amber-500" : "bg-slate-700"
         }`}
       >
         <span

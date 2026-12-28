@@ -11,7 +11,7 @@ interface CloudForecastViewProps {
 function coverColor(pct: number | null): string {
   if (pct === null) return "bg-slate-700";
   if (pct <= 20) return "bg-emerald-400";
-  if (pct <= 45) return "bg-sky-400";
+  if (pct <= 45) return "bg-amber-200";
   if (pct <= 70) return "bg-amber-400";
   return "bg-slate-500";
 }
@@ -109,20 +109,19 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
     <div className="mx-auto max-w-5xl space-y-6 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="flex items-center gap-2 text-2xl font-semibold text-white">
-            <Cloud className="h-6 w-6 text-sky-400" />
+          <h1 className="font-display flex items-center gap-2.5 text-3xl font-semibold tracking-tight text-[#faf7f2]">
+            <Cloud className="h-6 w-6 text-amber-400" />
             Cloud Cover Forecast
           </h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Served by the migrated Node.js <code className="text-sky-300">/v1/clouds</code> API
-            (0.25° grid, 3-hour cache, zero URL logging).
+          <p className="mt-1 text-sm text-[#b8ac9b]">
+            Hourly sky clarity and dark-sky observing windows for any destination coordinate.
           </p>
         </div>
 
         <button
           onClick={() => void fetchForecast()}
           disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#43392f] bg-[#211b16] px-3 py-2 text-sm font-medium text-slate-200 transition hover:bg-[#2c251e] disabled:opacity-50"
         >
           <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
           Refresh
@@ -132,7 +131,7 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
       {/* Coordinate input bar */}
       <form
         onSubmit={handleApplyCoords}
-        className="flex flex-wrap items-end gap-3 rounded-2xl border border-slate-800 bg-slate-900/60 p-4"
+        className="flex flex-wrap items-end gap-3 rounded-2xl border border-[#372f27] bg-[#1f1a15]/70 p-4"
       >
         <div className="flex items-center gap-2 pr-2 text-sm text-slate-300">
           <MapPin className="h-4 w-4 text-emerald-400" />
@@ -149,7 +148,7 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
             max="90"
             value={latInput}
             onChange={(e) => setLatInput(e.target.value)}
-            className="tabular-nums mt-1 w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+            className="tabular-nums mt-1 w-28 rounded-lg border border-[#43392f] bg-[#16120e] px-2.5 py-1.5 text-sm text-white focus:border-amber-500 focus:outline-none"
           />
         </div>
         <div>
@@ -163,12 +162,12 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
             max="180"
             value={lonInput}
             onChange={(e) => setLonInput(e.target.value)}
-            className="tabular-nums mt-1 w-28 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+            className="tabular-nums mt-1 w-28 rounded-lg border border-[#43392f] bg-[#16120e] px-2.5 py-1.5 text-sm text-white focus:border-amber-500 focus:outline-none"
           />
         </div>
         <button
           type="submit"
-          className="rounded-lg bg-sky-500 px-3.5 py-1.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400"
+          className="rounded-lg bg-amber-500 px-3.5 py-1.5 text-sm font-medium text-[#120f0c] transition hover:bg-amber-400"
         >
           Update Grid Cell
         </button>
@@ -183,14 +182,14 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
 
       {summary && (
         <div className="grid gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="rounded-2xl border border-[#372f27] bg-[#1f1a15]/70 p-4">
             <div className="text-xs uppercase tracking-wide text-slate-400">Current Cover</div>
             <div className="tabular-nums mt-1 text-3xl font-semibold text-white">
               {summary.current.pct !== null ? `${summary.current.pct}%` : "—"}
             </div>
             <div className="mt-0.5 text-xs text-slate-400">{coverLabel(summary.current.pct)}</div>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="rounded-2xl border border-[#372f27] bg-[#1f1a15]/70 p-4">
             <div className="flex items-center gap-1 text-xs uppercase tracking-wide text-slate-400">
               <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
               Clear Hours Ahead
@@ -200,9 +199,9 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
             </div>
             <div className="mt-0.5 text-xs text-slate-400">≤ 25% cloud cover next ~72h</div>
           </div>
-          <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="rounded-2xl border border-[#372f27] bg-[#1f1a15]/70 p-4">
             <div className="text-xs uppercase tracking-wide text-slate-400">Clearest Window</div>
-            <div className="tabular-nums mt-1 text-3xl font-semibold text-sky-300">
+            <div className="tabular-nums mt-1 text-3xl font-semibold text-amber-300">
               {summary.best.pct}%
             </div>
             <div className="mt-0.5 text-xs text-slate-400">
@@ -217,7 +216,7 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
       )}
 
       {data && hours.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-4">
+        <div className="rounded-2xl border border-[#372f27] bg-[#1f1a15]/70 p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-medium text-slate-200">
               96-Hour Total Cloud Cover (Past 24h + Next 72h)
@@ -227,7 +226,7 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
                 <span className="h-2 w-2 rounded-full bg-emerald-400" /> Clear
               </span>
               <span className="flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-sky-400" /> Light
+                <span className="h-2 w-2 rounded-full bg-amber-200" /> Light
               </span>
               <span className="flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full bg-amber-400" /> Moderate
@@ -239,7 +238,7 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
           </div>
 
           <div className="overflow-x-auto pb-2">
-            <div className="flex h-44 min-w-[720px] items-end gap-[2px] border-b border-slate-700/80 pt-4">
+            <div className="flex h-44 min-w-[720px] items-end gap-[2px] border-b border-[#3d342b] pt-4">
               {hours.map((h) => (
                 <div
                   key={h.epochSec}
@@ -247,7 +246,7 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
                   title={`${h.dt.toLocaleString()} — ${h.pct !== null ? `${h.pct}%` : "No data"}`}
                 >
                   {h.isCurrent && (
-                    <div className="absolute -top-3 bottom-0 w-px bg-sky-400/80" />
+                    <div className="absolute -top-3 bottom-0 w-px bg-amber-400/80" />
                   )}
                   <div
                     className={`w-full rounded-t-sm transition-opacity ${coverColor(h.pct)} ${
@@ -272,12 +271,12 @@ export function CloudForecastView({ location, onChangeLocation }: CloudForecastV
           </div>
 
           {/* Mandatory linked Open-Meteo credit */}
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3 text-xs text-slate-400">
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#372f27] pt-3 text-xs text-slate-400">
             <a
               href={data.credit.url}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+              className="inline-flex items-center gap-1 text-amber-400 hover:underline"
             >
               {data.credit.text}
               <ExternalLink className="h-3 w-3" />

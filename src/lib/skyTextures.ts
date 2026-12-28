@@ -2,8 +2,10 @@ import * as THREE from "three";
 import type { CalendarSystem } from "../types";
 import { getCalendarSegments } from "./astrology";
 import gaiaHdriUrl from "../assets/images/gaia_edr3_flux_2k_1798281499719.jpg";
+import earthSurfaceHdriUrl from "../assets/images/earth_surface_hdr_1798288324381.jpg";
 
 export const GAIA_HDRI_ASSET_URL = gaiaHdriUrl;
+export const EARTH_GROUND_HDRI_URL = earthSurfaceHdriUrl;
 
 // Detect software WebGL strictly from renderer string to tune GPU cost only.
 export function detectSoftwareWebGL(): boolean {
@@ -197,6 +199,100 @@ export function createSaturnRingTexture(): THREE.CanvasTexture {
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/** Procedural equirectangular Earth globe texture (oceans, continents, polar ice, cloud wisps, night city lights). */
+export function createEarthGlobeTexture(): THREE.CanvasTexture {
+  const w = 1024;
+  const h = 512;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d")!;
+  const rand = seededRandom(4219);
+
+  // Deep ocean gradient
+  const ocean = ctx.createLinearGradient(0, 0, 0, h);
+  ocean.addColorStop(0, "#102845");
+  ocean.addColorStop(0.25, "#0d3560");
+  ocean.addColorStop(0.5, "#0b4170");
+  ocean.addColorStop(0.75, "#0d3560");
+  ocean.addColorStop(1, "#102845");
+  ctx.fillStyle = ocean;
+  ctx.fillRect(0, 0, w, h);
+
+  // Simplified stylized continents
+  const drawLand = (cx: number, cy: number, rx: number, ry: number, color: string) => {
+    ctx.save();
+    ctx.translate(cx * w, cy * h);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i <= 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const wob = 0.78 + 0.32 * Math.sin(a * 3 + cx * 12) + 0.14 * Math.cos(a * 5 + cy * 9);
+      const px = Math.cos(a) * rx * w * wob;
+      const py = Math.sin(a) * ry * h * wob;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+
+  drawLand(0.22, 0.32, 0.1, 0.13, "#274736"); // N America
+  drawLand(0.31, 0.62, 0.06, 0.14, "#244333"); // S America
+  drawLand(0.52, 0.30, 0.07, 0.09, "#2d4c39"); // Europe
+  drawLand(0.54, 0.52, 0.085, 0.15, "#3d4c34"); // Africa
+  drawLand(0.69, 0.33, 0.15, 0.13, "#2e4736"); // Asia
+  drawLand(0.82, 0.68, 0.06, 0.07, "#4b4735"); // Australia
+
+  // Polar ice caps
+  const iceTop = ctx.createLinearGradient(0, 0, 0, h * 0.12);
+  iceTop.addColorStop(0, "rgba(218, 234, 248, 0.92)");
+  iceTop.addColorStop(1, "rgba(218, 234, 248, 0)");
+  ctx.fillStyle = iceTop;
+  ctx.fillRect(0, 0, w, h * 0.12);
+
+  const iceBot = ctx.createLinearGradient(0, h, 0, h * 0.86);
+  iceBot.addColorStop(0, "rgba(218, 234, 248, 0.94)");
+  iceBot.addColorStop(1, "rgba(218, 234, 248, 0)");
+  ctx.fillStyle = iceBot;
+  ctx.fillRect(0, h * 0.86, w, h * 0.14);
+
+  // Faint golden city light clusters along coasts/temperate bands
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * w;
+    const y = (0.2 + rand() * 0.55) * h;
+    ctx.fillStyle = `rgba(255, 224, 152, ${(0.08 + rand() * 0.25).toFixed(2)})`;
+    ctx.fillRect(x, y, 1.5, 1.5);
+  }
+
+  // Soft wispy atmospheric cloud bands
+  for (let i = 0; i < 110; i++) {
+    const x = rand() * w;
+    const y = (0.08 + rand() * 0.84) * h;
+    const rw = 24 + rand() * 90;
+    const rh = 6 + rand() * 18;
+    const g = ctx.createRadialGradient(x, y, 2, x, y, rw);
+    g.addColorStop(0, `rgba(232, 242, 255, ${(0.08 + rand() * 0.18).toFixed(2)})`);
+    g.addColorStop(1, "rgba(232, 242, 255, 0)");
+    ctx.fillStyle = g;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, rh / rw);
+    ctx.beginPath();
+    ctx.arc(0, 0, rw, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
   return tex;
 }
 

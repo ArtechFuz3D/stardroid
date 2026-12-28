@@ -1,4 +1,4 @@
-import { Compass, Crosshair, Sparkles, X } from "lucide-react";
+import { Compass, Crosshair, Rocket, Sparkles, X } from "lucide-react";
 import type { CatalogObject, RetrogradeInfo, SelectedObject } from "../types";
 import { formatDec, formatRa, lunarPhaseLabel, meanSiderealTime, raDecToAltAz } from "../lib/astronomy";
 import { formatZodiacPos } from "../lib/astrology";
@@ -13,6 +13,7 @@ interface ObjectInfoModalProps {
   retrogradeInfo?: RetrogradeInfo | null;
   isTracked?: boolean;
   onToggleTrack?: (obj: SelectedObject) => void;
+  onFlyTo?: (obj: SelectedObject) => void;
   onClose: () => void;
   onLocate?: (ra: number, dec: number) => void;
 }
@@ -41,6 +42,7 @@ export function ObjectInfoModal({
   retrogradeInfo,
   isTracked = false,
   onToggleTrack,
+  onFlyTo,
   onClose,
   onLocate,
 }: ObjectInfoModalProps) {
@@ -101,13 +103,13 @@ export function ObjectInfoModal({
       aria-label={catalogEntry?.name ?? selected.name}
     >
       <div
-        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700/80 bg-slate-950/95 shadow-2xl"
+        className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#3d342b] bg-[#16120e]/95 shadow-2xl"
         style={{ fontFamily: "var(--app-font-family)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <button
           onClick={onClose}
-          className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-slate-200 transition hover:bg-slate-800 hover:text-white"
+          className="absolute right-3 top-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/70 text-slate-200 transition hover:bg-[#2c251e] hover:text-white"
           aria-label="Close object info"
         >
           <X className="h-4 w-4" />
@@ -132,7 +134,7 @@ export function ObjectInfoModal({
         <div className="space-y-4 p-5">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-sky-400">
+              <p className="text-xs font-medium uppercase tracking-wider text-amber-400">
                 {displayType}
               </p>
               <h2 className="mt-0.5 text-2xl font-semibold text-white">
@@ -177,7 +179,7 @@ export function ObjectInfoModal({
               {stats.map((item) => (
                 <div
                   key={item.label}
-                  className="rounded-xl border border-slate-800 bg-slate-900/75 px-3 py-2"
+                  className="rounded-xl border border-[#372f27] bg-[#211b16]/75 px-3 py-2"
                 >
                   <div className="text-[11px] font-medium uppercase tracking-wide text-slate-400">
                     {item.label}
@@ -209,13 +211,29 @@ export function ObjectInfoModal({
                 {isTracked ? "Stop Tracking" : "Track Object"}
               </button>
             )}
+            {onFlyTo && (ra !== null || selected.type === "planet" || selected.type === "moon" || selected.type === "dwarf_planet") && (
+              <button
+                onClick={() => {
+                  onFlyTo({
+                    ...selected,
+                    ra,
+                    dec,
+                  });
+                  onClose();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/55 bg-cyan-500/20 px-3.5 py-2 text-sm font-medium text-cyan-200 transition hover:bg-cyan-500/30"
+              >
+                <Rocket className="h-4 w-4" />
+                Fly To
+              </button>
+            )}
             {onLocate && ra !== null && dec !== null && (
               <button
                 onClick={() => {
                   onLocate(ra, dec);
                   onClose();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-sm font-medium text-slate-950 transition hover:bg-sky-400"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-2 text-sm font-medium text-[#120f0c] transition hover:bg-amber-400"
               >
                 <Compass className="h-4 w-4" />
                 Locate on Sky
@@ -223,7 +241,7 @@ export function ObjectInfoModal({
             )}
             <button
               onClick={onClose}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-800"
+              className="rounded-lg border border-[#43392f] bg-[#211b16] px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-[#2c251e]"
             >
               Close
             </button>

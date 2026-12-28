@@ -49,10 +49,12 @@ export function CatalogView({ catalog, onSelectObject }: CatalogViewProps) {
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold text-white">Celestial Object Catalog</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            {items.length} of {Object.keys(catalog).length} objects loaded from Stardroid&apos;s{" "}
-            <code className="text-sky-300">object_info.json</code> and NASA/ESA/IAU archives.
+          <h1 className="font-display text-3xl font-semibold tracking-tight text-[#faf7f2]">
+            Celestial Object Catalog
+          </h1>
+          <p className="mt-1 text-sm text-[#b8ac9b]">
+            Showing {items.length} of {Object.keys(catalog).length} curated galaxies, nebulae, star
+            clusters, and Solar System worlds.
           </p>
         </div>
 
@@ -63,7 +65,7 @@ export function CatalogView({ catalog, onSelectObject }: CatalogViewProps) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Filter objects..."
-            className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2 pl-9 pr-8 text-sm text-slate-100 placeholder-slate-400 focus:border-sky-500 focus:outline-none"
+            className="w-full rounded-xl border border-[#43392f] bg-[#211b16] py-2 pl-9 pr-8 text-sm text-slate-100 placeholder-slate-400 focus:border-amber-500 focus:outline-none"
           />
           {query && (
             <button
@@ -84,8 +86,8 @@ export function CatalogView({ catalog, onSelectObject }: CatalogViewProps) {
             onClick={() => setCategory(cat.id)}
             className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
               category === cat.id
-                ? "bg-sky-500 text-slate-950"
-                : "border border-slate-800 bg-slate-900/70 text-slate-300 hover:bg-slate-800"
+                ? "bg-amber-500 text-[#120f0c]"
+                : "border border-[#372f27] bg-[#1f1a15]/70 text-slate-300 hover:bg-[#2c251e]"
             }`}
           >
             {cat.label}
@@ -106,7 +108,7 @@ export function CatalogView({ catalog, onSelectObject }: CatalogViewProps) {
                 type: item.type,
               })
             }
-            className="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/60 text-left transition hover:border-sky-500/50 hover:bg-slate-900"
+            className="group flex flex-col overflow-hidden rounded-2xl border border-[#372f27] bg-[#1f1a15]/70 text-left transition hover:border-amber-500/50 hover:bg-[#211b16]"
           >
             <div className="relative h-40 w-full overflow-hidden bg-black">
               {item.imageUrl ? (
@@ -121,7 +123,7 @@ export function CatalogView({ catalog, onSelectObject }: CatalogViewProps) {
                   {item.type.replace(/_/g, " ")}
                 </div>
               )}
-              <span className="absolute left-2.5 top-2.5 rounded bg-black/70 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-sky-300 backdrop-blur-sm">
+              <span className="absolute left-2.5 top-2.5 rounded bg-black/70 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-amber-300 backdrop-blur-sm">
                 {item.type.replace(/_/g, " ")}
               </span>
             </div>

@@ -2,20 +2,40 @@
 
 :root {
   --app-font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --display-font-family: "Cormorant Garamond", Georgia, serif;
   --app-font-scale: 1;
+
+  /* Warm obsidian + burnished solar amber + alabaster travel palette */
+  --surface-canvas: #faf7f2;
+  --surface-stone: #f1ebe1;
+  --surface-obsidian: #120f0c;
+  --surface-basalt: #1b1713;
+  --surface-umber: #26201a;
+  --border-stone: #e3dace;
+  --border-umber: #372f27;
+  --accent-amber: #d97706;
+  --accent-amber-bright: #f59e0b;
+  --accent-amber-deep: #b45309;
+  --ink-dark: #1c1814;
+  --ink-muted: #61574b;
+  --ink-ivory: #f6f1e9;
+  --ink-sand: #b8ac9b;
 }
 
 @layer base {
   html,
   body,
   #root {
-    height: 100%;
+    min-height: 100%;
     margin: 0;
-    background-color: #05070c;
-    color: #e2e8f0;
+    background-color: var(--surface-obsidian);
+    color: var(--ink-ivory);
     font-family: var(--app-font-family);
-    overflow: hidden;
   }
+}
+
+.font-display {
+  font-family: var(--display-font-family);
 }
 
 .night-vision {
@@ -35,6 +55,112 @@
     rgba(42, 28, 14, 0.28) 100%
   );
   box-shadow: inset 0 0 80px rgba(68, 44, 18, 0.45);
+}
+
+/* Seamless landing-page -> sidebar workspace spin & fade choreography */
+@keyframes landingFadeSpinOut {
+  0% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.06) rotate(-5deg);
+  }
+}
+
+@keyframes landingFadeSpinIn {
+  0% {
+    opacity: 0;
+    transform: scale(1.04) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes astrolabeSpinToSide {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.55) rotate(-90deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1) rotate(90deg);
+  }
+  72% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.85) rotate(240deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50vw + 40px), -50%) scale(0.32) rotate(360deg);
+  }
+}
+
+@keyframes astrolabeReturnFromSide {
+  0% {
+    opacity: 0;
+    transform: translate(calc(-50vw + 40px), -50%) scale(0.35) rotate(360deg);
+  }
+  40% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.95) rotate(180deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.6) rotate(0deg);
+  }
+}
+
+@keyframes sidebarSwingIn {
+  0% {
+    opacity: 0;
+    transform: perspective(900px) rotateY(-58deg) translateX(-28px);
+  }
+  100% {
+    opacity: 1;
+    transform: perspective(900px) rotateY(0deg) translateX(0);
+  }
+}
+
+@keyframes workspaceReveal {
+  0% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.anim-landing-out {
+  animation: landingFadeSpinOut 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-origin: center center;
+}
+
+.anim-landing-in {
+  animation: landingFadeSpinIn 480ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: center center;
+}
+
+.anim-astrolabe-to-sidebar {
+  animation: astrolabeSpinToSide 700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-astrolabe-to-home {
+  animation: astrolabeReturnFromSide 560ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.anim-sidebar-swing-in {
+  animation: sidebarSwingIn 620ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  transform-origin: left center;
+}
+
+.anim-workspace-reveal {
+  animation: workspaceReveal 580ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
